@@ -1,0 +1,274 @@
+// src/json.cpp
+//
+// JSON encoding and decoding (jsonencode / jsondecode) backed by keel::json.
+
+#include "io_internal.hpp"
+
+#include <keel/arena.h>
+#include <keel/array.h>
+#include <keel/core.h>
+#include <keel/json.h>
+#include <keel/math.h>
+#include <keel/memory.h>
+#include <keel/ref.h>
+#include <keel/string.h>
+
+#include <numkit/value/error.hpp>
+
+namespace numkit::io {
+
+namespace {
+
+void encodeValue(const Value &v, keel::json::Writer &w, bool convertInfAndNaN)
+{
+    if (v.type() == ValueType::STRING && v.numel() != 1u) {
+        w.begin_array();
+        for (keel::usize i = 0u; i < v.numel(); ++i)
+            w.string_value(v.stringElemRef(i));
+        w.end_array();
+        return;
+    }
+    if (v.isText()) {
+        w.string_value(v.toString().as_ref());
+        return;
+    }
+    if (v.isLogical() && v.numel() == 1u) {
+        w.bool_value(v.toBool());
+        return;
+    }
+    if (v.isCell()) {
+        w.begin_array();
+        for (keel::usize i = 0u; i < v.numel(); ++i)
+            encodeValue(v.cellAt(i), w, convertInfAndNaN);
+        w.end_array();
+        return;
+    }
+    if (v.isStruct()) {
+        if (v.numel() == 0u) {
+            w.begin_array();
+            w.end_array();
+            return;
+        }
+        const auto fields = v.fieldNamesInOrder();
+        if (v.numel() == 1u) {
+            w.begin_object();
+            for (keel::usize i = 0u; i < fields.size(); ++i) {
+                w.key(fields[i].as_ref());
+                encodeValue(v.field(fields[i]), w, convertInfAndNaN);
+            }
+            w.end_object();
+            return;
+        }
+        w.begin_array();
+        for (keel::usize elem = 0u; elem < v.numel(); ++elem) {
+            w.begin_object();
+            const auto &m = v.structArrayElem(elem);
+            for (keel::usize fi = 0u; fi < fields.size(); ++fi) {
+                w.key(fields[fi].as_ref());
+                if (const Value *fv = m.get(fields[fi]))
+                    encodeValue(*fv, w, convertInfAndNaN);
+                else
+                    w.null_value();
+            }
+            w.end_object();
+        }
+        w.end_array();
+        return;
+    }
+    if (v.isNumeric() || v.isLogical()) {
+        if (v.isEmpty()) {
+            w.begin_array();
+            w.end_array();
+            return;
+        }
+        auto emitScalar = [&](keel::f64 d) {
+            if (!keel::is_finite(d)) {
+                if (!convertInfAndNaN) {
+                    throw Error("jsonencode: Inf and NaN cannot be encoded when ConvertInfAndNaN is false",
+                                0, 0, "jsonencode", "", "nk:jsonencode:nonFinite");
+                }
+                w.null_value();
+                return;
+            }
+            w.double_value(d);
+        };
+        if (v.numel() == 1u) {
+            emitScalar(v.toComplexScalar().real());
+            return;
+        }
+        keel::ArenaTemp scratch = keel::get_scratch();
+        const auto dv = v.viewDouble(scratch);
+        const keel::usize R = v.dims().rows();
+        const keel::usize C = v.dims().cols();
+        if (R == 1u || C == 1u) {
+            w.begin_array();
+            for (keel::usize i = 0u; i < v.numel(); ++i)
+                emitScalar(dv[i]);
+            w.end_array();
+            return;
+        }
+        w.begin_array();
+        for (keel::usize r = 0u; r < R; ++r) {
+            w.begin_array();
+            for (keel::usize c = 0u; c < C; ++c)
+                emitScalar(dv[r + c * R]);
+            w.end_array();
+        }
+        w.end_array();
+        return;
+    }
+    w.null_value();
+}
+
+Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
+{
+    switch (view.kind()) {
+    case keel::json::Kind::Absent:
+    case keel::json::Kind::Null:
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+    case keel::json::Kind::Bool:
+        return Value::logicalScalar(view.bool_or(false), mr);
+    case keel::json::Kind::Int:
+    case keel::json::Kind::Uint:
+    case keel::json::Kind::Double:
+        return Value::scalar(view.f64_or(0.0), mr);
+    case keel::json::Kind::String:
+        return Value::fromString(view.str_or({}), mr);
+    case keel::json::Kind::Object: {
+        Value st = Value::structure(mr);
+        for (const auto member : view.object_or_empty()) {
+            st.setField(0u, member.key, decodeJsonView(member.value, mr));
+        }
+        return st;
+    }
+    case keel::json::Kind::Array: {
+        const keel::json::ArrayView arr = view.array_or_empty();
+        if (arr.empty())
+            return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+
+        keel::Array<Value> elems(mr);
+        elems.reserve(arr.size());
+        for (const keel::json::ValueView el : arr)
+            elems.push_back(decodeJsonView(el, mr));
+
+        bool allScalarNum = true;
+        for (const auto &e : elems) {
+            if (!(e.isNumeric() && e.numel() == 1u)) {
+                allScalarNum = false;
+                break;
+            }
+        }
+        if (allScalarNum) {
+            Value v = Value::matrix(elems.size(), 1u, ValueType::DOUBLE, mr);
+            for (keel::usize i = 0u; i < elems.size(); ++i)
+                v.doubleDataMut()[i] = elems[i].toScalar();
+            return v;
+        }
+
+        bool allVecNumSameLen = elems[0].isNumeric()
+                             && elems[0].numel() >= 1u
+                             && (elems[0].dims().rows() == 1u || elems[0].dims().cols() == 1u);
+        const keel::usize C = allVecNumSameLen ? elems[0].numel() : 0u;
+        for (const auto &e : elems) {
+            if (!(e.isNumeric() && e.numel() == C && (e.dims().rows() == 1u || e.dims().cols() == 1u))) {
+                allVecNumSameLen = false;
+                break;
+            }
+        }
+        if (allVecNumSameLen && C > 0u) {
+            const keel::usize R = elems.size();
+            Value v = Value::matrix(R, C, ValueType::DOUBLE, mr);
+            keel::f64 *dst = v.doubleDataMut();
+            keel::ArenaTemp scratch = keel::get_scratch(mr);
+            for (keel::usize r = 0u; r < R; ++r) {
+                const auto rv = elems[r].viewDouble(scratch);
+                for (keel::usize c = 0u; c < C; ++c)
+                    dst[r + c * R] = rv[c];
+            }
+            return v;
+        }
+
+        bool allSameStruct = elems[0].isStruct() && elems[0].numel() == 1u;
+        if (allSameStruct) {
+            const keel::Array<keel::String> f0 = elems[0].fieldNamesInOrder(mr);
+            for (keel::usize i = 1u; i < elems.size(); ++i) {
+                if (!elems[i].isStruct() || elems[i].numel() != 1u
+                    || elems[i].structFields().size() != f0.size()) {
+                    allSameStruct = false;
+                    break;
+                }
+                for (keel::usize k = 0u; k < f0.size(); ++k) {
+                    if (!elems[i].hasField(f0[k])) {
+                        allSameStruct = false;
+                        break;
+                    }
+                }
+                if (!allSameStruct) break;
+            }
+            if (allSameStruct) {
+                Value sa = Value::structArray(elems.size(), 1u, mr);
+                for (keel::usize i = 0u; i < elems.size(); ++i) {
+                    for (keel::usize k = 0u; k < f0.size(); ++k)
+                        sa.setField(i, f0[k], elems[i].field(f0[k]));
+                }
+                return sa;
+            }
+        }
+
+        Value cell = Value::cell(elems.size(), 1u, mr);
+        for (keel::usize i = 0u; i < elems.size(); ++i)
+            cell.cellAt(i) = keel::move(elems[i]);
+        return cell;
+    }
+    }
+    return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+}
+
+} // namespace
+
+Value jsonencode(const Value &v, keel::ArrayRef<Value> opts, keel::Allocator *mr)
+{
+    bool prettyPrint = false;
+    bool convertInfAndNaN = true;
+    for (keel::usize i = 0u; i + 1u < opts.size(); i += 2u) {
+        if (!opts[i].isText())
+            throw Error("jsonencode: parameter names must be strings",
+                        0, 0, "jsonencode", "", "nk:jsonencode:badParamName");
+        const keel::String k = opts[i].toString();
+        if (k.equals_ignore_ascii_case("PrettyPrint")) {
+            prettyPrint = opts[i + 1u].isLogical() ? opts[i + 1u].toBool() : (opts[i + 1u].toScalar() != 0.0);
+        } else if (k.equals_ignore_ascii_case("ConvertInfAndNaN")) {
+            convertInfAndNaN = opts[i + 1u].isLogical() ? opts[i + 1u].toBool() : (opts[i + 1u].toScalar() != 0.0);
+        }
+    }
+
+    keel::json::WriteOptions wopts = prettyPrint
+        ? keel::json::WriteOptions::pretty_print(2u)
+        : keel::json::WriteOptions::compact();
+    wopts.preserve_float_type = false;
+
+    keel::String out(mr);
+    keel::json::Writer writer(out, wopts);
+    encodeValue(v, writer, convertInfAndNaN);
+    writer.finish();
+    return Value::fromString(out.as_ref(), mr);
+}
+
+Value jsondecode(const Value &text, keel::ArrayRef<Value>, keel::Allocator *mr)
+{
+    if (!text.isText())
+        throw Error("jsondecode: input must be a character vector or string",
+                    0, 0, "jsondecode", "", "nk:jsondecode:invalidInput");
+    const keel::String raw = text.toString();
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::json::ParseOptions popts;
+    popts.allow_utf8_bom = true;
+    auto doc = keel::json::parse(raw.as_ref(), popts, scratch.allocator());
+    if (doc.is_err()) {
+        throw Error("jsondecode: invalid JSON syntax",
+                    0, 0, "jsondecode", "", "nk:jsondecode:invalidJson");
+    }
+    return decodeJsonView(doc->root(), mr);
+}
+
+} // namespace numkit::io
