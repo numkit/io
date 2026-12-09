@@ -23,6 +23,7 @@
 
 #include <numkit/sys/fs_context.hpp>
 #include <numkit/sys/vfs.hpp>
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/datatypes.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
@@ -208,16 +209,15 @@ Value detectImportOptions(const Value &filename, keel::ArrayRef<Value> optsArgs,
     keel::String sheetName(alloc);
     keel::i32 sheetNum = 1;
     bool preserveNames = false;
-    for (keel::usize i = 0u; i + 1u < optsArgs.size(); i += 2u) {
-        if (!optsArgs[i].isText()) continue;
-        const keel::String k = optsArgs[i].toString();
+    argcheck::ArgParser parser(optsArgs, "detectImportOptions", 2u);
+    parser.forEachRawNvPair([&](keel::StringRef k, const Value &val) {
         if (k.equals_ignore_ascii_case("Sheet")) {
-            if (optsArgs[i + 1u].isNumeric()) sheetNum = keel::as<keel::i32>(optsArgs[i + 1u].toScalar());
-            else sheetName = optsArgs[i + 1u].toString();
+            if (val.isNumeric()) sheetNum = keel::as<keel::i32>(val.toScalar());
+            else sheetName = val.toString();
         } else if (k.equals_ignore_ascii_case("VariableNamingRule")) {
-            preserveNames = optsArgs[i + 1u].toString().equals_ignore_ascii_case("preserve");
+            preserveNames = val.toString().equals_ignore_ascii_case("preserve");
         }
-    }
+    });
     const keel::String raw = readRawFileBytes(fs, fname.as_ref(), "detectImportOptions");
     const auto grid = parseSpreadsheetOrCsvGrid(raw.as_ref(), sheetName.as_ref(), sheetNum, alloc);
 
@@ -258,17 +258,16 @@ Value setvaropts(const Value &optsIn, keel::ArrayRef<Value> optsArgs, keel::Allo
     if (!opts.isStruct())
         return opts;
     const keel::usize kvStart = (optsArgs.size() % 2u != 0u) ? 1u : 0u;
-    for (keel::usize i = kvStart; i + 1u < optsArgs.size(); i += 2u) {
-        if (!optsArgs[i].isText()) continue;
-        const keel::String k = optsArgs[i].toString();
+    argcheck::ArgParser parser(optsArgs.slice(kvStart), "setvaropts", 2u + kvStart);
+    parser.forEachRawNvPair([&](keel::StringRef k, const Value &val) {
         if (k.equals_ignore_ascii_case("TreatAsMissing")) {
-            auto tokens = TablePayload::extractNames(optsArgs[i + 1u], "setvaropts", "TreatAsMissing");
+            auto tokens = TablePayload::extractNames(val, "setvaropts", "TreatAsMissing");
             Value c = Value::cell(1u, tokens.size(), mr);
             for (keel::usize j = 0u; j < tokens.size(); ++j)
                 c.cellAt(j) = Value::fromString(tokens[j], mr);
             opts.field("TreatAsMissing") = keel::move(c);
         }
-    }
+    });
     return opts;
 }
 
@@ -303,21 +302,19 @@ Value readtable(const Value &filename, keel::ArrayRef<Value> optsArgs,
             treatAsMissing = TablePayload::extractNames(opts.field("TreatAsMissing"), "readtable", "TreatAsMissing", alloc);
         kvStart = 1u;
     }
-    for (keel::usize i = kvStart; i + 1u < optsArgs.size(); i += 2u) {
-        if (!optsArgs[i].isText())
-            continue;
-        const keel::String k = optsArgs[i].toString();
+    argcheck::ArgParser parser(optsArgs.slice(kvStart), "readtable", 2u + kvStart);
+    parser.forEachRawNvPair([&](keel::StringRef k, const Value &val) {
         if (k.equals_ignore_ascii_case("Sheet")) {
-            if (optsArgs[i + 1u].isNumeric()) sheetNum = keel::as<keel::i32>(optsArgs[i + 1u].toScalar());
-            else sheetName = optsArgs[i + 1u].toString();
+            if (val.isNumeric()) sheetNum = keel::as<keel::i32>(val.toScalar());
+            else sheetName = val.toString();
         } else if (k.equals_ignore_ascii_case("VariableNamingRule")) {
-            preserveNames = optsArgs[i + 1u].toString().equals_ignore_ascii_case("preserve");
+            preserveNames = val.toString().equals_ignore_ascii_case("preserve");
         } else if (k.equals_ignore_ascii_case("ReadVariableNames")) {
-            readVarNamesMode = optsArgs[i + 1u].toBool() ? 1 : 0;
+            readVarNamesMode = val.toBool() ? 1 : 0;
         } else if (k.equals_ignore_ascii_case("TreatAsMissing")) {
-            treatAsMissing = TablePayload::extractNames(optsArgs[i + 1u], "readtable", "TreatAsMissing", alloc);
+            treatAsMissing = TablePayload::extractNames(val, "readtable", "TreatAsMissing", alloc);
         }
-    }
+    });
     auto isMissingToken = [&](keel::StringRef tok) -> bool {
         for (const auto &m : treatAsMissing)
             if (tok == m) return true;

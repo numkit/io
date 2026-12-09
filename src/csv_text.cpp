@@ -421,41 +421,31 @@ void dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
         }
     }
 
-    while (idx < opts.size()) {
-        if (!opts[idx].isText()) {
-            throw Error("dlmwrite: expected option name or '-append'",
-                        0, 0, "dlmwrite", "", "nk:dlmwrite:badOption");
-        }
-        const keel::String key = opts[idx].toString();
-        if (key.equals_ignore_ascii_case("-append")) {
-            appendMode = true;
-            ++idx;
-            continue;
-        }
-        if (idx + 1u >= opts.size()) {
-            throw Error(keel::format("dlmwrite: missing value for option '{}'", key),
-                        0, 0, "dlmwrite", "", "nk:dlmwrite:nvMismatch");
-        }
-        const Value &val = opts[idx + 1u];
-        idx += 2u;
-
-        if (key.equals_ignore_ascii_case("delimiter")) {
+    argcheck::ArgParser parser(opts.slice(idx), "dlmwrite", 3u + idx);
+    parser.allowPrefix(false).unknownTag("nk:dlmwrite:badOption");
+    parser.parse(
+        argcheck::optFlag(appendMode, "-append"),
+        argcheck::optCustom("delimiter", [&](const Value &val) {
             if (!val.isText())
                 throw Error("dlmwrite: 'delimiter' must be a text string");
             delim = normalizeDelimString(val.toString().as_ref(), scratch.allocator());
-        } else if (key.equals_ignore_ascii_case("roffset")) {
-            rowOffset = argcheck::floorLength(val, keel::as<keel::i32>(idx + 2u), "roffset", "dlmwrite");
-        } else if (key.equals_ignore_ascii_case("coffset")) {
-            colOffset = argcheck::floorLength(val, keel::as<keel::i32>(idx + 2u), "coffset", "dlmwrite");
-        } else if (key.equals_ignore_ascii_case("precision")) {
+        }),
+        argcheck::optCustom("roffset", [&](const Value &val, keel::i32 valPos) {
+            rowOffset = argcheck::floorLength(val, valPos, "roffset", "dlmwrite");
+        }),
+        argcheck::optCustom("coffset", [&](const Value &val, keel::i32 valPos) {
+            colOffset = argcheck::floorLength(val, valPos, "coffset", "dlmwrite");
+        }),
+        argcheck::optCustom("precision", [&](const Value &val, keel::i32 valPos) {
             if (val.isText()) {
                 customFmt = val.toString();
             } else {
-                const keel::f64 p = argcheck::expectedReal(val, keel::as<keel::i32>(idx + 2u), "precision", "dlmwrite");
-                precision = argcheck::expectedPositiveInteger(p, keel::as<keel::i32>(idx + 2u), "precision", "dlmwrite");
+                const keel::f64 p = argcheck::expectedReal(val, valPos, "precision", "dlmwrite");
+                precision = argcheck::expectedPositiveInteger(p, valPos, "precision", "dlmwrite");
                 customFmt.clear();
             }
-        } else if (key.equals_ignore_ascii_case("newline")) {
+        }),
+        argcheck::optCustom("newline", [&](const Value &val) {
             if (!val.isText())
                 throw Error("dlmwrite: 'newline' must be 'pc' or 'unix'");
             const keel::String nl = val.toString();
@@ -465,11 +455,8 @@ void dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
                 newline.assign("\n");
             else
                 throw Error("dlmwrite: 'newline' must be 'pc' or 'unix'");
-        } else {
-            throw Error(keel::format("dlmwrite: unrecognized option '{}'", key),
-                        0, 0, "dlmwrite", "", "nk:dlmwrite:badOption");
-        }
-    }
+        })
+    );
 
     keel::Array<keel::f64> tmpBuf(scratch.allocator());
     keel::usize R = 0u, C = 0u;

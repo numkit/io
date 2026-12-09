@@ -439,7 +439,8 @@ void fread(const Value &fid, keel::ArrayRef<Value> opts, FsContext *fs,
     if (n > 0u) {
         const char *bufBase = f->buffer.data() + f->cursor;
         if (skip == 0u && (!be || bsize == 1u) && outType == srcType) {
-            keel::mem_copy(out.rawDataMut(), bufBase, n * bsize);
+            auto dstBytes = out.byteViewMut();
+            keel::mem_copy(dstBytes.data(), bufBase, n * bsize);
         } else {
             auto byteOffsetOf = [&](keel::usize i) noexcept -> keel::usize {
                 if (skip == 0u) return i * bsize;
@@ -482,50 +483,32 @@ void fread(const Value &fid, keel::ArrayRef<Value> opts, FsContext *fs,
                     dst[i] = conv(u, s, d);
                 }
             };
-            switch (outType) {
-            case ValueType::DOUBLE:
-                fillTyped(out.doubleDataMut(), [](keel::u64, keel::i64, keel::f64 d) { return d; });
-                break;
-            case ValueType::SINGLE:
-                fillTyped(out.singleDataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::as<keel::f32>(d); });
-                break;
-            case ValueType::CHAR:
-                fillTyped(out.charDataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::as<char>(keel::round_sat<keel::u8>(d)); });
-                break;
-            case ValueType::UINT8:
-                fillTyped(out.uint8DataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::round_sat<keel::u8>(d); });
-                break;
-            case ValueType::INT8:
-                fillTyped(out.int8DataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::round_sat<keel::i8>(d); });
-                break;
-            case ValueType::UINT16:
-                fillTyped(out.uint16DataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::round_sat<keel::u16>(d); });
-                break;
-            case ValueType::INT16:
-                fillTyped(out.int16DataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::round_sat<keel::i16>(d); });
-                break;
-            case ValueType::UINT32:
-                fillTyped(out.uint32DataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::round_sat<keel::u32>(d); });
-                break;
-            case ValueType::INT32:
-                fillTyped(out.int32DataMut(), [](keel::u64, keel::i64, keel::f64 d) { return keel::round_sat<keel::i32>(d); });
-                break;
-            case ValueType::UINT64:
-                fillTyped(out.uint64DataMut(), [kind](keel::u64 u, keel::i64 s, keel::f64 d) {
-                    return (kind == 0) ? u : ((kind == 1) ? (s < 0 ? keel::u64{0} : keel::as<keel::u64>(s))
-                                                          : keel::round_sat<keel::u64>(d));
+            const bool handled = out.visitRealNumericMut([&]<class T>(keel::MutArrayRef<T> dst) {
+                fillTyped(dst.data(), [kind](keel::u64 u, keel::i64 s, keel::f64 d) -> T {
+                    if constexpr (keel::IsSame<T, keel::f64>) {
+                        (void)u; (void)s;
+                        return d;
+                    } else if constexpr (keel::IsSame<T, keel::f32>) {
+                        (void)u; (void)s;
+                        return keel::as<keel::f32>(d);
+                    } else if constexpr (keel::IsSame<T, keel::u64>) {
+                        return (kind == 0) ? u : ((kind == 1) ? (s < 0 ? keel::u64{0} : keel::as<keel::u64>(s))
+                                                              : keel::round_sat<keel::u64>(d));
+                    } else if constexpr (keel::IsSame<T, keel::i64>) {
+                        return (kind == 1) ? s : ((kind == 0) ? (u > keel::as<keel::u64>(keel::Limits<keel::i64>::kMax)
+                                                                     ? keel::Limits<keel::i64>::kMax
+                                                                     : keel::as<keel::i64>(u))
+                                                              : keel::round_sat<keel::i64>(d));
+                    } else {
+                        (void)u; (void)s;
+                        return keel::round_sat<T>(d);
+                    }
                 });
-                break;
-            case ValueType::INT64:
-                fillTyped(out.int64DataMut(), [kind](keel::u64 u, keel::i64 s, keel::f64 d) {
-                    return (kind == 1) ? s : ((kind == 0) ? (u > keel::as<keel::u64>(keel::Limits<keel::i64>::kMax)
-                                                                 ? keel::Limits<keel::i64>::kMax
-                                                                 : keel::as<keel::i64>(u))
-                                                          : keel::round_sat<keel::i64>(d));
+            });
+            if (!handled && outType == ValueType::CHAR) {
+                fillTyped(out.charDataMut(), [](keel::u64, keel::i64, keel::f64 d) {
+                    return keel::as<char>(keel::round_sat<keel::u8>(d));
                 });
-                break;
-            default:
-                break;
             }
         }
 

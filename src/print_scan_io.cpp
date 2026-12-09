@@ -297,17 +297,9 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
     }
 
     TextscanOptions opts{scratch.allocator()};
-    auto lower = [&](keel::StringRef sr) {
-        keel::String s = keel::String::from(sr, scratch.allocator());
-        s.to_ascii_lower_in_place();
-        return s;
-    };
-    while (argIdx + 1u < optsArgs.size()) {
-        if (!optsArgs[argIdx].isText())
-            throw Error("textscan: option name must be a char array");
-        const keel::String name = lower(optsArgs[argIdx].toString().as_ref());
-        const Value &val = optsArgs[argIdx + 1u];
-        if (name == "delimiter") {
+    argcheck::ArgParser parser(optsArgs.slice(argIdx), "textscan", 3u + argIdx);
+    parser.forEachRawNvPair([&](keel::StringRef name, const Value &val) {
+        if (name.equals_ignore_ascii_case("delimiter")) {
             if (val.isText()) {
                 opts.delimiters.assign(val.toString().as_ref());
             } else if (val.isCell()) {
@@ -319,20 +311,20 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
             } else {
                 throw Error("textscan: 'Delimiter' must be a char array or cell");
             }
-        } else if (name == "endofline") {
+        } else if (name.equals_ignore_ascii_case("endofline")) {
             if (!val.isText())
                 throw Error("textscan: 'EndOfLine' must be a char array");
             opts.endOfLine.assign(val.toString().as_ref());
-        } else if (name == "headerlines") {
+        } else if (name.equals_ignore_ascii_case("headerlines")) {
             const keel::f64 d = val.toScalar();
             if (d < 0.0 || !keel::is_finite(d))
                 throw Error("textscan: 'HeaderLines' must be a non-negative integer");
             opts.headerLines = keel::as<keel::usize>(d);
-        } else if (name == "commentstyle") {
+        } else if (name.equals_ignore_ascii_case("commentstyle")) {
             if (!val.isText())
                 throw Error("textscan: 'CommentStyle' must be a char array");
             opts.commentStyle.assign(val.toString().as_ref());
-        } else if (name == "treatasempty") {
+        } else if (name.equals_ignore_ascii_case("treatasempty")) {
             if (val.isText()) {
                 opts.treatAsEmpty.push_back(keel::String::from(val.toString().as_ref(), scratch.allocator()));
             } else if (val.isCell()) {
@@ -344,19 +336,18 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
             } else {
                 throw Error("textscan: 'TreatAsEmpty' must be a char array or cell");
             }
-        } else if (name == "multipledelimsasone") {
+        } else if (name.equals_ignore_ascii_case("multipledelimsasone")) {
             if (!val.isScalar() && !val.isLogical())
                 throw Error("textscan: 'MultipleDelimsAsOne' must be logical/numeric");
             opts.multipleDelimsAsOne = (val.toScalar() != 0.0);
-        } else if (name == "emptyvalue") {
+        } else if (name.equals_ignore_ascii_case("emptyvalue")) {
             if (!val.isScalar())
                 throw Error("textscan: 'EmptyValue' must be a numeric scalar");
             opts.emptyValue = val.toScalar();
         } else {
-            throw Error(keel::format("textscan: unsupported option '{}'", optsArgs[argIdx].toString()));
+            throw Error(keel::format("textscan: unsupported option '{}'", name));
         }
-        argIdx += 2u;
-    }
+    });
 
     const bool useWsDefault = opts.delimiters.empty();
     keel::usize pos = 0u;
@@ -377,10 +368,13 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
     for (keel::usize h = 0u; h < opts.headerLines && pos < input.size(); ++h) {
         while (pos < input.size() && !isEol(input[pos])) ++pos;
         if (pos < input.size()) {
-            if (input[pos] == '\r' && pos + 1u < input.size() && input[pos + 1u] == '\n')
-                pos += 2u;
-            else
+            if (input[pos] == '\r') {
                 ++pos;
+                if (pos < input.size() && input[pos] == '\n')
+                    ++pos;
+            } else {
+                ++pos;
+            }
         }
     }
 

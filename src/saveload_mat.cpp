@@ -64,26 +64,18 @@ Value createCell(const Dims &dims, keel::Allocator *mr)
 
 keel::matfile::MatClass valueTypeToMatClass(ValueType vt) noexcept
 {
-    switch (vt) {
-        case ValueType::DOUBLE:         return keel::matfile::MatClass::Double;
-        case ValueType::SINGLE:         return keel::matfile::MatClass::Single;
-        case ValueType::INT8:           return keel::matfile::MatClass::Int8;
-        case ValueType::UINT8:          return keel::matfile::MatClass::Uint8;
-        case ValueType::INT16:          return keel::matfile::MatClass::Int16;
-        case ValueType::UINT16:         return keel::matfile::MatClass::Uint16;
-        case ValueType::INT32:          return keel::matfile::MatClass::Int32;
-        case ValueType::UINT32:         return keel::matfile::MatClass::Uint32;
-        case ValueType::INT64:          return keel::matfile::MatClass::Int64;
-        case ValueType::UINT64:         return keel::matfile::MatClass::Uint64;
-        case ValueType::LOGICAL:        return keel::matfile::MatClass::Logical;
-        case ValueType::CHAR:           return keel::matfile::MatClass::Char;
-        case ValueType::COMPLEX:        return keel::matfile::MatClass::Double;
-        case ValueType::COMPLEX_SINGLE: return keel::matfile::MatClass::Single;
-        case ValueType::CELL:           return keel::matfile::MatClass::Cell;
-        case ValueType::STRUCT:         return keel::matfile::MatClass::Struct;
-        case ValueType::OBJECT:         return keel::matfile::MatClass::Object;
-        default:                        return keel::matfile::MatClass::Double;
-    }
+    using keel::matfile::MatClass;
+    static constexpr MatClass kMap[] = {
+        MatClass::Double, MatClass::Double, MatClass::Double, MatClass::Single,   // EMPTY, DOUBLE, COMPLEX, COMPLEX_SINGLE
+        MatClass::Logical, MatClass::Char,  MatClass::Cell,   MatClass::Struct,   // LOGICAL, CHAR, CELL, STRUCT
+        MatClass::Double, MatClass::Int8,   MatClass::Int16,  MatClass::Int32,    // FUNC_HANDLE, INT8, INT16, INT32
+        MatClass::Int64,  MatClass::Uint8,  MatClass::Uint16, MatClass::Uint32,   // INT64, UINT8, UINT16, UINT32
+        MatClass::Uint64, MatClass::Single, MatClass::Double, MatClass::Object,   // UINT64, SINGLE, STRING, OBJECT
+        MatClass::Double,                                                         // CSL
+    };
+    static_assert(sizeof(kMap) / sizeof(kMap[0]) == keel::as<keel::usize>(ValueType::CSL) + 1u);
+    const auto idx = keel::as<keel::usize>(vt);
+    return (idx < sizeof(kMap) / sizeof(kMap[0])) ? kMap[idx] : MatClass::Double;
 }
 
 ValueType matClassToValueType(keel::matfile::MatClass kind) noexcept
@@ -222,8 +214,9 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
     }
 
     keel::matfile::MatArray out = keel::matfile::MatArray::make_dense(valueTypeToMatClass(v.type()), dimsRef, false, alloc);
-    if (v.rawBytes() > 0u && out.data.size() >= v.rawBytes()) {
-        keel::mem_copy(out.data.data(), v.rawData(), v.rawBytes());
+    const keel::ByteRef srcBytes = v.byteView();
+    if (!srcBytes.empty() && out.data.size() >= srcBytes.size()) {
+        keel::mem_copy(out.data.data(), srcBytes.data(), srcBytes.size());
     }
     return out;
 }
@@ -439,9 +432,10 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
 
     const ValueType vt = matClassToValueType(arr.kind);
     Value result = createMatrix(shape, vt, mr);
-    const keel::usize copyBytes = keel::min(result.rawBytes(), arr.data.size());
+    const keel::MutByteRef dstBytes = result.byteViewMut();
+    const keel::usize copyBytes = keel::min(dstBytes.size(), arr.data.size());
     if (copyBytes > 0u) {
-        keel::mem_copy(result.rawDataMut(), arr.data.data(), copyBytes);
+        keel::mem_copy(dstBytes.data(), arr.data.data(), copyBytes);
     }
     return result;
 }

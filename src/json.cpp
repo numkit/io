@@ -13,6 +13,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 
 namespace numkit::io {
@@ -230,17 +231,16 @@ Value jsonencode(const Value &v, keel::ArrayRef<Value> opts, keel::Allocator *mr
 {
     bool prettyPrint = false;
     bool convertInfAndNaN = true;
-    for (keel::usize i = 0u; i + 1u < opts.size(); i += 2u) {
-        if (!opts[i].isText())
-            throw Error("jsonencode: parameter names must be strings",
-                        0, 0, "jsonencode", "", "nk:jsonencode:badParamName");
-        const keel::String k = opts[i].toString();
-        if (k.equals_ignore_ascii_case("PrettyPrint")) {
-            prettyPrint = opts[i + 1u].isLogical() ? opts[i + 1u].toBool() : (opts[i + 1u].toScalar() != 0.0);
-        } else if (k.equals_ignore_ascii_case("ConvertInfAndNaN")) {
-            convertInfAndNaN = opts[i + 1u].isLogical() ? opts[i + 1u].toBool() : (opts[i + 1u].toScalar() != 0.0);
-        }
-    }
+    argcheck::ArgParser parser(opts, "jsonencode", 2u);
+    parser.forEachRawNvPair(
+        [&](keel::StringRef k, const Value &val) {
+            if (k.equals_ignore_ascii_case("PrettyPrint")) {
+                prettyPrint = val.isLogical() ? val.toBool() : (val.toScalar() != 0.0);
+            } else if (k.equals_ignore_ascii_case("ConvertInfAndNaN")) {
+                convertInfAndNaN = val.isLogical() ? val.toBool() : (val.toScalar() != 0.0);
+            }
+        },
+        "nk:jsonencode:badParamName");
 
     keel::json::WriteOptions wopts = prettyPrint
         ? keel::json::WriteOptions::pretty_print(2u)

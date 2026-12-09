@@ -17,6 +17,7 @@
 #include <keel/string.h>
 #include <keel/utf8.h>
 
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 
 namespace numkit::io {
@@ -46,12 +47,12 @@ keel::String urlPercentEncode(keel::StringRef s)
 keel::String encodeQueryPairs(const Value &cell)
 {
     keel::String q;
-    const keel::usize n = cell.numel();
-    for (keel::usize i = 0u; i + 1u < n; i += 2u) {
+    const keel::usize pairs = cell.numel() / 2u;
+    for (keel::usize k = 0u; k < pairs; ++k) {
         if (!q.empty()) q.push_back('&');
-        q.append(urlPercentEncode(cell.cellAt(i).toString().as_ref()).as_ref());
+        q.append(urlPercentEncode(cell.cellAt(2u * k).toString().as_ref()).as_ref());
         q.push_back('=');
-        q.append(urlPercentEncode(cell.cellAt(i + 1u).toString().as_ref()).as_ref());
+        q.append(urlPercentEncode(cell.cellAt(2u * k + 1u).toString().as_ref()).as_ref());
     }
     return q;
 }
@@ -130,12 +131,12 @@ Value weboptions(keel::ArrayRef<Value> optsArgs, keel::Allocator *mr)
     opts.field("ArrayFormat") = Value::fromString("csv", mr);
     opts.field("HeaderFields") = Value::cell(0u, 0u, mr);
     opts.field("CertificateFilename") = Value::fromString("default", mr);
-    for (keel::usize i = 0u; i + 1u < optsArgs.size(); i += 2u) {
-        if (!optsArgs[i].isText())
-            throw Error("weboptions: parameter names must be strings",
-                        0, 0, "weboptions", "", "nk:weboptions:badParamName");
-        opts.field(optsArgs[i].toString()) = optsArgs[i + 1u];
-    }
+    argcheck::ArgParser parser(optsArgs, "weboptions", 1u);
+    parser.forEachRawNvPair(
+        [&](keel::StringRef k, const Value &val) {
+            opts.field(k) = val;
+        },
+        "nk:weboptions:badParamName");
     return opts;
 }
 
@@ -160,7 +161,7 @@ void urlread(const Value &url, keel::ArrayRef<Value> opts,
                 req.url.push_back(req.url.find('?') == keel::kInvalidIndex ? '?' : '&');
                 req.url.append(q.as_ref());
             }
-            i += 2u;
+            i = 2u;
         } else if (m == "post" && opts[i + 1u].isCell()) {
             req.method = keel::http::HttpMethod::Post;
             const keel::String q = encodeQueryPairs(opts[i + 1u]);
@@ -171,19 +172,17 @@ void urlread(const Value &url, keel::ArrayRef<Value> opts,
             ct.name = keel::String::from("Content-Type");
             ct.value = keel::String::from("application/x-www-form-urlencoded");
             req.headers.push_back(keel::move(ct));
-            i += 2u;
+            i = 2u;
         }
     }
-    for (; i + 1u < opts.size(); i += 2u) {
-        if (!opts[i].isText()) continue;
-        keel::String k = opts[i].toString();
-        k.to_ascii_lower_in_place();
-        if (k == "timeout") {
-            applyTimeoutSec(opts[i + 1u], req);
-        } else if (k == "useragent" && opts[i + 1u].isText()) {
-            req.user_agent = opts[i + 1u].toString();
+    argcheck::ArgParser parser(opts.slice(i), "urlread", 2u + i);
+    parser.forEachRawNvPair([&](keel::StringRef k, const Value &val) {
+        if (k.equals_ignore_ascii_case("timeout")) {
+            applyTimeoutSec(val, req);
+        } else if (k.equals_ignore_ascii_case("useragent") && val.isText()) {
+            req.user_agent = val.toString();
         }
-    }
+    });
 
     keel::http::HttpClient client("NumKit/1.0");
     auto res = client.execute(req);
@@ -226,12 +225,13 @@ Value webread(const Value &url, keel::ArrayRef<Value> opts, keel::Allocator *mr)
         --end;
     }
     keel::String q;
-    for (keel::usize i = 0u; i + 1u < end; i += 2u) {
+    argcheck::ArgParser parser(opts.slice(0u, end), "webread", 2u);
+    parser.forEachRawNvPair([&](keel::StringRef k, const Value &val) {
         if (!q.empty()) q.push_back('&');
-        q.append(urlPercentEncode(opts[i].toString().as_ref()).as_ref());
+        q.append(urlPercentEncode(k).as_ref());
         q.push_back('=');
-        q.append(urlPercentEncode(opts[i + 1u].toString().as_ref()).as_ref());
-    }
+        q.append(urlPercentEncode(val.toString().as_ref()).as_ref());
+    });
     if (!q.empty()) {
         req.url.push_back(req.url.find('?') == keel::kInvalidIndex ? '?' : '&');
         req.url.append(q.as_ref());
@@ -290,12 +290,13 @@ Value websave(const Value &filename, const Value &url, keel::ArrayRef<Value> opt
         --end;
     }
     keel::String q;
-    for (keel::usize i = 0u; i + 1u < end; i += 2u) {
+    argcheck::ArgParser parser(opts.slice(0u, end), "websave", 3u);
+    parser.forEachRawNvPair([&](keel::StringRef k, const Value &val) {
         if (!q.empty()) q.push_back('&');
-        q.append(urlPercentEncode(opts[i].toString().as_ref()).as_ref());
+        q.append(urlPercentEncode(k).as_ref());
         q.push_back('=');
-        q.append(urlPercentEncode(opts[i + 1u].toString().as_ref()).as_ref());
-    }
+        q.append(urlPercentEncode(val.toString().as_ref()).as_ref());
+    });
     if (!q.empty()) {
         req.url.push_back(req.url.find('?') == keel::kInvalidIndex ? '?' : '&');
         req.url.append(q.as_ref());
