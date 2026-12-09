@@ -92,6 +92,34 @@ constexpr BuiltinEntry kTableEntries[] = {
     sys::entry<"xlsread", &detail::io_xlsread, 1u, 3u>(),
 };
 
+constexpr HelpItem kIoHelp[] = {
+    {"fopen", "FID = fopen(FILENAME, PERMISSION)", "Open file for reading or writing"},
+    {"fclose", "fclose(FID)", "Close open file(s)"},
+    {"fread", "[A, COUNT] = fread(FID, SIZE, PRECISION)", "Read binary data from file"},
+    {"fwrite", "COUNT = fwrite(FID, A, PRECISION)", "Write binary data to file"},
+    {"fprintf", "fprintf([FID], FORMAT, ...)", "Write formatted data to file or stdout"},
+    {"fscanf", "[A, COUNT] = fscanf(FID, FORMAT, [SIZE])", "Read formatted data from file"},
+    {"fgetl", "fgetl(FID)", "Read line from file without newline"},
+    {"fgets", "fgets(FID)", "Read line from file keeping newline"},
+    {"fseek", "fseek(FID, OFFSET, ORIGIN)", "Set file position indicator"},
+    {"ftell", "ftell(FID)", "Get current position in file"},
+    {"feof", "feof(FID)", "Test for end-of-file"},
+    {"frewind", "frewind(FID)", "Rewind file pointer"},
+    {"fileread", "fileread(FILENAME)", "Read entire file into text"},
+    {"readlines", "readlines(FILENAME)", "Read lines of text file"},
+    {"writelines", "writelines(LINES, FILENAME)", "Write text lines to file"},
+    {"readmatrix", "readmatrix(FILENAME)", "Read numeric matrix from file"},
+    {"writematrix", "writematrix(M, FILENAME)", "Write numeric matrix to file"},
+    {"readtable", "readtable(FILENAME)", "Read table from CSV or spreadsheet"},
+    {"writetable", "writetable(T, FILENAME)", "Write table to file"},
+    {"save", "save(FILENAME, VAR1, ...)", "Save workspace variables to .mat or ASCII file"},
+    {"load", "load(FILENAME, VAR1, ...)", "Load variables from .mat or ASCII file"},
+    {"jsonencode", "jsonencode(VALUE)", "Encode value as JSON text"},
+    {"jsondecode", "jsondecode(TEXT)", "Decode JSON text into value"},
+    {"tempname", "tempname()", "Unique temporary filename"},
+    {"tempdir", "tempdir()", "System temporary directory"},
+};
+
 } // namespace
 
 void install(PluginContext &ctx)
@@ -107,6 +135,10 @@ void install(PluginContext &ctx)
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kPrintScanEntries));
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kJsonWebArchiveEntries));
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kTableEntries));
+
+    ctx.registerMatFileInspector(&detail::inspectMatFile);
+    ctx.registerHelpTopic("iofun", "File input and output, workspace persistence.",
+                          false, keel::ArrayRef<HelpItem>(kIoHelp));
 
     detail::registerRuntimeIo(ctx);
 }

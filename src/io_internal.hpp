@@ -176,5 +176,8 @@ void io_xlsread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext
 
 // ── Sub-registrars for CallContext / Runtime I/O ──────────────────────────────
 void registerRuntimeIo(PluginContext &ctx);     // fprintf, save, load
+bool inspectMatFile(const FsContext::ResolvedPath &rp,
+                    keel::Array<sys::MatVarInfo> &outVars,
+                    keel::Allocator *mr);
 
 } // namespace numkit::io::detail
