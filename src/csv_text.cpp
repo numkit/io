@@ -10,6 +10,7 @@
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/core.h>
+#include <keel/csv.h>
 #include <keel/exception.h>
 #include <keel/format.h>
 #include <keel/fs.h>
@@ -22,6 +23,7 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/text_format.hpp>
 
 namespace numkit::io {
 
@@ -30,103 +32,52 @@ namespace {
 keel::String resolveCsvPath(keel::StringRef rawPath)
 {
     keel::String path = keel::String::from(rawPath);
-    keel::usize slash = keel::kInvalidIndex;
-    for (keel::usize i = path.size(); i > 0u; --i) {
-        if (path[i - 1u] == '/' || path[i - 1u] == '\\') {
-            slash = i - 1u;
-            break;
-        }
-    }
+    const keel::usize slash = detail::lastSepPos(path.as_ref());
     const keel::usize fromIdx = (slash == keel::kInvalidIndex) ? 0u : slash + 1u;
     if (path.find('.', fromIdx) == keel::kInvalidIndex)
         path.append(".csv");
     return path;
 }
 
-keel::Array<keel::f64> parseCsvLine(keel::Allocator *mr, keel::StringRef raw)
+Value denseMatrixToValue(const keel::csv::DenseMatrix &mat, keel::Allocator *mr)
 {
-    keel::Array<keel::f64> out(mr);
-    keel::usize len = raw.size();
-    if (len && raw[len - 1u] == '\r')
-        --len;
-
-    keel::usize start = 0u;
-    for (keel::usize i = 0u; i <= len; ++i) {
-        if (i == len || raw[i] == ',') {
-            const char *p = raw.data() + start;
-            keel::usize n = i - start;
-            while (n > 0u && (*p == ' ' || *p == '\t')) { ++p; --n; }
-            while (n > 0u && (p[n - 1u] == ' ' || p[n - 1u] == '\t')) --n;
-            keel::f64 v = 0.0;
-            if (n > 0u) {
-                if (auto parsed = keel::parse_f64(keel::StringRef(p, n)); parsed.is_ok())
-                    v = parsed.value();
-            }
-            out.push_back(v);
-            start = i + 1u;
-        }
-    }
-    return out;
+    if (mat.rows == 0u || mat.cols == 0u)
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+    auto M = Value::matrix(mat.rows, mat.cols, ValueType::DOUBLE, mr);
+    keel::mem_copy(M.doubleDataMut(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
+    return M;
 }
 
-Value csvreadFromStringImpl(keel::StringRef content, keel::usize skipRows, keel::usize skipCols,
-                            bool haveRange, keel::usize lastRow, keel::usize lastCol,
-                            keel::Allocator *mr)
+Value readMatrixValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
+                      const char *fnName, keel::Allocator *mr)
 {
-    const keel::usize r1 = skipRows, c1 = skipCols, r2 = lastRow, c2 = lastCol;
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::Array<keel::f64>> rows(scratch.allocator());
-    keel::usize lineNo = 0u;
-    keel::usize pos = 0u;
-    while (pos <= content.size()) {
-        const keel::usize nl = content.find('\n', pos);
-        const keel::usize end = (nl == keel::kInvalidIndex) ? content.size() : nl;
-        if (end == pos && nl == keel::kInvalidIndex)
-            break;
-        const keel::StringRef line = content.substr(pos, end - pos);
-        pos = (nl == keel::kInvalidIndex) ? content.size() + 1u : nl + 1u;
+    auto res = keel::csv::read_matrix(content, opts, mr);
+    if (!res.is_ok()) {
+        throw Error(keel::format("{}: {}", fnName, res.error().message),
+                    0, 0, fnName, "", keel::format("nk:{}:readMatrixFailed", fnName));
+    }
+    return denseMatrixToValue(res.value(), mr);
+}
 
-        if (lineNo < r1) {
-            ++lineNo;
-            continue;
+keel::ArrayRef<keel::f64> extractMatrixDoubles(const Value &M, keel::ArenaTemp &scratch,
+                                               keel::Array<keel::f64> &buf,
+                                               keel::usize &rows, keel::usize &cols)
+{
+    rows = M.dims().rows();
+    cols = M.dims().cols();
+    if (M.isComplex()) {
+        buf.resize_uninit(rows * cols);
+        for (keel::usize c = 0u; c < cols; ++c) {
+            for (keel::usize r = 0u; r < rows; ++r) {
+                buf[c * rows + r] = M.isScalar() ? M.toComplex().real() : M.complexElem(r, c).real();
+            }
         }
-        if (haveRange && lineNo > r2)
-            break;
-        ++lineNo;
-
-        keel::Array<keel::f64> cells = parseCsvLine(scratch.allocator(), line);
-        keel::Array<keel::f64> row(scratch.allocator());
-        const keel::usize endCol = haveRange ? keel::min(c2 + 1u, cells.size()) : cells.size();
-        if (c1 < endCol)
-            row.assign(cells.slice(c1, endCol - c1));
-        rows.push_back(keel::move(row));
+        return buf.as_ref();
     }
-
-    keel::usize R, C;
-    if (haveRange) {
-        R = r2 - r1 + 1u;
-        C = c2 - c1 + 1u;
-        while (rows.size() < R)
-            rows.emplace_back(scratch.allocator());
-    } else {
-        R = rows.size();
-        C = 0u;
-        for (auto &r : rows)
-            if (r.size() > C) C = r.size();
-    }
-
-    if (R == 0u || C == 0u)
-        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-
-    auto M = Value::matrix(R, C, ValueType::DOUBLE, mr);
-    keel::f64 *data = M.doubleDataMut();
-    for (keel::usize r = 0u; r < R; ++r) {
-        const auto &row = rows[r];
-        const keel::usize n = keel::min(C, row.size());
-        for (keel::usize c = 0u; c < n; ++c)
-            data[c * R + r] = row[c];
-    }
-    return M;
+    if (M.isNumeric() || M.isLogical())
+        return M.viewDouble(scratch);
+    buf.resize(rows * cols, 0.0);
+    return buf.as_ref();
 }
 
 keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const char *fnName)
@@ -137,9 +88,10 @@ keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const
     } catch (const keel::Exception &e) {
         throw Error(e.what());
     }
-    if (!resolved.fs)
+    if (!resolved.fs) {
         throw Error(keel::format("{}: cannot resolve filesystem for '{}'", fnName, filename),
                     0, 0, fnName, "", keel::format("nk:{}:noFs", fnName));
+    }
     try {
         return resolved.fs->readFile(resolved.path.as_ref());
     } catch (const keel::Exception &e) {
@@ -148,7 +100,8 @@ keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const
     }
 }
 
-void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content, const char *fnName)
+void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content,
+                   const char *fnName, bool appendMode = false)
 {
     FsContext::ResolvedPath resolved{};
     try {
@@ -156,11 +109,18 @@ void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRe
     } catch (const keel::Exception &e) {
         throw Error(e.what());
     }
-    if (!resolved.fs)
+    if (!resolved.fs) {
         throw Error(keel::format("{}: cannot resolve filesystem for '{}'", fnName, filename),
                     0, 0, fnName, "", keel::format("nk:{}:noFs", fnName));
+    }
     try {
-        resolved.fs->writeFile(resolved.path.as_ref(), content);
+        if (appendMode && resolved.fs->exists(resolved.path.as_ref())) {
+            keel::String combined = resolved.fs->readFile(resolved.path.as_ref());
+            combined.append(content);
+            resolved.fs->writeFile(resolved.path.as_ref(), combined.as_ref());
+        } else {
+            resolved.fs->writeFile(resolved.path.as_ref(), content);
+        }
     } catch (const keel::Exception &e) {
         throw Error(keel::format("{}: {}", fnName, e.what()),
                     0, 0, fnName, "", keel::format("nk:{}:writeFailed", fnName));
@@ -195,41 +155,45 @@ keel::Array<keel::StringRef> splitLines(keel::StringRef content, keel::Allocator
     return out;
 }
 
-keel::StringRef trimWs(keel::StringRef s)
+keel::String normalizeDelimString(keel::StringRef raw, keel::Allocator *alloc)
 {
-    keel::usize a = 0u, b = s.size();
-    while (a < b && keel::is_ascii_space(s[a])) ++a;
-    while (b > a && keel::is_ascii_space(s[b - 1u])) --b;
-    return s.substr(a, b - a);
+    if (raw == "\\t")
+        return keel::String::from("\t", alloc);
+    if (raw.empty())
+        return keel::String::from(",", alloc);
+    return keel::String::from(raw, alloc);
 }
 
-bool tryParseDouble(keel::StringRef tok, keel::f64 &out)
+bool isDlmwriteKeywordOrFlag(keel::StringRef s) noexcept
 {
-    const keel::StringRef trimmed = trimWs(tok);
-    if (trimmed.empty()) {
-        out = 0.0;
-        return true;
-    }
-    const auto parsed = keel::parse_f64(trimmed);
-    if (!parsed.is_ok())
-        return false;
-    out = parsed.value();
-    return true;
+    return s.equals_ignore_ascii_case("-append")
+        || s.equals_ignore_ascii_case("delimiter")
+        || s.equals_ignore_ascii_case("roffset")
+        || s.equals_ignore_ascii_case("coffset")
+        || s.equals_ignore_ascii_case("precision")
+        || s.equals_ignore_ascii_case("newline");
 }
 
-keel::Array<keel::StringRef> splitRow(keel::StringRef line, keel::Allocator *alloc = nullptr)
+keel::String formatMatrixWithCustomFmt(keel::ArrayRef<keel::f64> data, keel::usize rows, keel::usize cols,
+                                       keel::StringRef delim, keel::StringRef newline,
+                                       keel::usize rowOffset, keel::usize colOffset,
+                                       keel::StringRef fmt, keel::Allocator *mr)
 {
-    keel::Array<keel::StringRef> tokens(alloc);
-    keel::usize start = 0u;
-    for (keel::usize i = 0u; i < line.size(); ++i) {
-        const char c = line[i];
-        if (c == ',' || c == ';' || c == '\t') {
-            tokens.push_back(line.substr(start, i - start));
-            start = i + 1u;
+    keel::String out(mr);
+    for (keel::usize r = 0u; r < rowOffset; ++r)
+        out.append(newline);
+    for (keel::usize r = 0u; r < rows; ++r) {
+        for (keel::usize c = 0u; c < colOffset; ++c)
+            out.append(delim);
+        for (keel::usize c = 0u; c < cols; ++c) {
+            if (c > 0u)
+                out.append(delim);
+            const Value arg = Value::scalar(data[c * rows + r]);
+            out.append(formatOnce(fmt, keel::ArrayRef<Value>(&arg, 1u), 0u, true).as_ref());
         }
+        out.append(newline);
     }
-    tokens.push_back(line.substr(start));
-    return tokens;
+    return out;
 }
 
 } // namespace
@@ -237,130 +201,69 @@ keel::Array<keel::StringRef> splitRow(keel::StringRef line, keel::Allocator *all
 Value csvreadFromString(keel::StringRef content, keel::usize skipRows, keel::usize skipCols,
                         keel::Allocator *mr)
 {
-    return csvreadFromStringImpl(content, skipRows, skipCols, false, 0u, 0u, mr);
+    keel::csv::MatrixReadOptions opts;
+    opts.delimiter = ',';
+    opts.skip_blank_lines = false;
+    opts.skip_rows = skipRows;
+    opts.skip_cols = skipCols;
+    opts.layout = keel::csv::Layout::ColMajor;
+    return readMatrixValue(content, opts, "csvread", mr);
 }
 
 Value csvreadFromString(keel::StringRef content, keel::Allocator *mr)
 {
-    return csvreadFromStringImpl(content, 0u, 0u, false, 0u, 0u, mr);
+    return csvreadFromString(content, 0u, 0u, mr);
 }
 
 keel::String csvwriteToString(const Value &M, keel::usize offR, keel::usize offC, keel::Allocator *mr)
 {
-    const keel::usize R = M.dims().rows();
-    const keel::usize C = M.dims().cols();
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::f64> tmpBuf(scratch.allocator());
+    keel::usize R = 0u, C = 0u;
+    const keel::ArrayRef<keel::f64> vals = extractMatrixDoubles(M, scratch, tmpBuf, R, C);
 
-    keel::String out(mr);
-    for (keel::usize r = 0u; r < offR; ++r)
-        out.push_back('\n');
-
-    auto writeCell = [&](keel::f64 v) {
-        char buf[64];
-        out.append(keel::format_f64_general_to(v, 15, buf));
-    };
-
-    for (keel::usize r = 0u; r < R; ++r) {
-        for (keel::usize c = 0u; c < offC; ++c)
-            out.push_back(',');
-        for (keel::usize c = 0u; c < C; ++c) {
-            if (c > 0u)
-                out.push_back(',');
-            keel::f64 v = 0.0;
-            if (M.type() == ValueType::DOUBLE) {
-                v = M.isScalar() ? M.toScalar() : M(r, c);
-            } else if (M.isLogical()) {
-                if (M.isScalar())
-                    v = M.toBool() ? 1.0 : 0.0;
-                else
-                    v = M.logicalData()[M.dims().sub2ind(r, c)] ? 1.0 : 0.0;
-            } else if (M.isComplex()) {
-                v = M.isScalar() ? M.toComplex().real() : M.complexElem(r, c).real();
-            } else if (M.isNumeric()) {
-                v = M.isScalar() ? M.toScalar() : M(r, c);
-            }
-            writeCell(v);
-        }
-        out.push_back('\n');
-    }
-    return out;
+    keel::csv::MatrixWriteOptions wopts;
+    wopts.delimiter = ",";
+    wopts.newline = "\n";
+    wopts.row_offset = offR;
+    wopts.col_offset = offC;
+    wopts.precision = 15;
+    wopts.clean_integers = false;
+    wopts.layout = keel::csv::Layout::ColMajor;
+    return keel::csv::write_matrix(vals, R, C, wopts, mr);
 }
 
 Value readmatrixFromString(keel::StringRef content, keel::Allocator *mr)
 {
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto lines = splitLines(content, scratch.allocator());
-
-    keel::usize skip = 0u;
-    for (; skip < lines.size(); ++skip) {
-        if (trimWs(lines[skip]).empty()) continue;
-        auto toks = splitRow(lines[skip], scratch.allocator());
-        bool anyNum = false;
-        for (keel::StringRef t : toks) {
-            keel::f64 dummy = 0.0;
-            if (tryParseDouble(trimWs(t), dummy)) {
-                anyNum = true;
-                break;
-            }
-        }
-        if (anyNum) break;
-    }
-
-    keel::Array<keel::Array<keel::f64>> rows(scratch.allocator());
-    keel::usize maxCols = 0u;
-    for (keel::usize i = skip; i < lines.size(); ++i) {
-        if (trimWs(lines[i]).empty()) continue;
-        auto toks = splitRow(lines[i], scratch.allocator());
-        keel::Array<keel::f64> row(scratch.allocator());
-        row.reserve(toks.size());
-        for (keel::StringRef t : toks) {
-            keel::f64 v = 0.0;
-            tryParseDouble(trimWs(t), v);
-            row.push_back(v);
-        }
-        if (row.size() > maxCols) maxCols = row.size();
-        rows.push_back(keel::move(row));
-    }
-
-    const keel::usize R = rows.size();
-    auto out = Value::matrix(R, maxCols, ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
-    for (keel::usize r = 0u; r < R; ++r) {
-        for (keel::usize c = 0u; c < maxCols; ++c) {
-            const keel::f64 v = (c < rows[r].size()) ? rows[r][c] : 0.0;
-            dst[c * R + r] = v;
-        }
-    }
-    return out;
+    keel::csv::MatrixReadOptions opts;
+    opts.multi_delimiter = true;
+    opts.skip_header_rows = true;
+    opts.skip_blank_lines = true;
+    opts.layout = keel::csv::Layout::ColMajor;
+    return readMatrixValue(content, opts, "readmatrix", mr);
 }
 
 keel::String writematrixToString(const Value &m, keel::Allocator *mr)
 {
-    if (m.isComplex())
+    if (m.isComplex()) {
         throw Error("writematrix: complex matrices are not supported",
                     0, 0, "writematrix", "", "nk:writematrix:complex");
+    }
     const auto &d = m.dims();
-    if (d.is3D())
+    if (d.is3D()) {
         throw Error("writematrix: 3-D arrays are not supported",
                     0, 0, "writematrix", "", "nk:writematrix:nd");
-    const keel::usize R = d.rows(), C = d.cols();
-
+    }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::ArrayRef<keel::f64> vals = m.viewDouble(scratch);
-    keel::String out(mr);
-    for (keel::usize r = 0u; r < R; ++r) {
-        for (keel::usize c = 0u; c < C; ++c) {
-            if (c) out.push_back(',');
-            const keel::f64 v = vals[c * R + r];
-            if (keel::is_finite(v) && keel::floor(v) == v && keel::abs(v) < 1e16) {
-                keel::format_into(out, "{}", keel::as<keel::i64>(v));
-            } else {
-                char buf[64];
-                out.append(keel::format_f64_general_to(v, 15, buf));
-            }
-        }
-        out.push_back('\n');
-    }
-    return out;
+
+    keel::csv::MatrixWriteOptions wopts;
+    wopts.delimiter = ",";
+    wopts.newline = "\n";
+    wopts.precision = 15;
+    wopts.clean_integers = true;
+    wopts.layout = keel::csv::Layout::ColMajor;
+    return keel::csv::write_matrix(vals, d.rows(), d.cols(), wopts, mr);
 }
 
 Value csvread(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs, keel::Allocator *mr)
@@ -370,26 +273,27 @@ Value csvread(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs, 
         throw Error("csvread requires a filename as the first argument");
 
     const keel::String fname = resolveCsvPath(filename.toString().as_ref());
-
-    keel::usize r1 = 0u, c1 = 0u, r2 = 0u, c2 = 0u;
-    bool haveRange = false;
+    keel::csv::MatrixReadOptions ropts;
+    ropts.delimiter = ',';
+    ropts.skip_blank_lines = false;
+    ropts.layout = keel::csv::Layout::ColMajor;
 
     if (!opts.empty())
-        r1 = keel::as<keel::usize>(opts[0].toScalar());
+        ropts.skip_rows = argcheck::floorLength(opts[0], 2, "R", "csvread");
     if (opts.size() >= 2u)
-        c1 = keel::as<keel::usize>(opts[1].toScalar());
+        ropts.skip_cols = argcheck::floorLength(opts[1], 3, "C", "csvread");
     if (opts.size() >= 3u) {
         if (opts[2].numel() != 4u)
             throw Error("csvread: range argument must be [R1 C1 R2 C2]");
-        haveRange = true;
-        r2 = keel::as<keel::usize>(opts[2](2u));
-        c2 = keel::as<keel::usize>(opts[2](3u));
-        if (r2 < r1 || c2 < c1)
+        ropts.has_range = true;
+        ropts.last_row = keel::as<keel::usize>(opts[2](2u));
+        ropts.last_col = keel::as<keel::usize>(opts[2](3u));
+        if (ropts.last_row < ropts.skip_rows || ropts.last_col < ropts.skip_cols)
             throw Error("csvread: invalid range [R1 C1 R2 C2]");
     }
 
     const keel::String content = slurpFileLocal(detail::effectiveFs(fs), fname.as_ref(), "csvread");
-    return csvreadFromStringImpl(content.as_ref(), r1, c1, haveRange, r2, c2, mr);
+    return readMatrixValue(content.as_ref(), ropts, "csvread", mr);
 }
 
 void csvwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
@@ -402,9 +306,9 @@ void csvwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
     const keel::String fname = resolveCsvPath(filename.toString().as_ref());
     keel::usize offR = 0u, offC = 0u;
     if (!opts.empty())
-        offR = keel::as<keel::usize>(opts[0].toScalar());
+        offR = argcheck::floorLength(opts[0], 3, "R", "csvwrite");
     if (opts.size() >= 2u)
-        offC = keel::as<keel::usize>(opts[1].toScalar());
+        offC = argcheck::floorLength(opts[1], 4, "C", "csvwrite");
 
     const keel::String out = csvwriteToString(M, offR, offC, mr);
     spitFileLocal(detail::effectiveFs(fs), fname.as_ref(), out.as_ref(), "csvwrite");
@@ -412,165 +316,183 @@ void csvwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
 
 Value dlmread(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs, keel::Allocator *mr)
 {
-    if (!filename.isText())
+    argcheck::checkNargin(1u + opts.size(), 1u, 5u, "dlmread");
+    if (!filename.isText()) {
         throw Error("dlmread: first argument must be a filename",
                     0, 0, "dlmread", "", "nk:dlmread:badFilename");
-
-    const keel::String fname = filename.toString();
-    keel::String delim;
-    bool hasDelim = false;
-    keel::usize argIdx = 0u;
-    if (argIdx < opts.size() && opts[argIdx].isText()) {
-        delim = opts[argIdx].toString();
-        hasDelim = !delim.empty();
-        ++argIdx;
     }
 
-    keel::usize r1 = 0u, c1 = 0u, r2 = 0u, c2 = 0u;
-    bool haveRange = false;
+    const keel::String fname = filename.toString();
+    keel::csv::MatrixReadOptions ropts;
+    ropts.skip_blank_lines = true;
+    ropts.layout = keel::csv::Layout::ColMajor;
+
+    keel::usize argIdx = 0u;
+    if (argIdx < opts.size() && opts[argIdx].isText()) {
+        const keel::String delim = opts[argIdx].toString();
+        if (!delim.empty()) {
+            char sep = (delim == "\\t") ? '\t' : delim[0];
+            if (sep == ' ') sep = '\0';
+            ropts.delimiter = sep;
+            ropts.auto_detect_delimiter = false;
+        } else {
+            ropts.auto_detect_delimiter = true;
+        }
+        ++argIdx;
+    } else {
+        ropts.auto_detect_delimiter = true;
+    }
+
     if (argIdx < opts.size()) {
         if (opts[argIdx].numel() == 4u) {
             keel::f64 rng[4]{};
             opts[argIdx].copyAsDouble(rng);
-            r1 = keel::as<keel::usize>(rng[0]);
-            c1 = keel::as<keel::usize>(rng[1]);
-            r2 = keel::as<keel::usize>(rng[2]);
-            c2 = keel::as<keel::usize>(rng[3]);
-            haveRange = true;
-            if (r2 < r1 || c2 < c1)
+            ropts.skip_rows = keel::as<keel::usize>(rng[0]);
+            ropts.skip_cols = keel::as<keel::usize>(rng[1]);
+            ropts.last_row = keel::as<keel::usize>(rng[2]);
+            ropts.last_col = keel::as<keel::usize>(rng[3]);
+            ropts.has_range = true;
+            if (ropts.last_row < ropts.skip_rows || ropts.last_col < ropts.skip_cols) {
                 throw Error("dlmread: invalid range [R1 C1 R2 C2]",
                             0, 0, "dlmread", "", "nk:dlmread:badRange");
+            }
         } else {
-            r1 = keel::as<keel::usize>(opts[argIdx].toScalar());
+            ropts.skip_rows = argcheck::floorLength(opts[argIdx], keel::as<keel::i32>(argIdx + 2u), "R", "dlmread");
             if (argIdx + 1u < opts.size())
-                c1 = keel::as<keel::usize>(opts[argIdx + 1u].toScalar());
+                ropts.skip_cols = argcheck::floorLength(opts[argIdx + 1u], keel::as<keel::i32>(argIdx + 3u), "C", "dlmread");
             if (argIdx + 2u < opts.size()) {
-                if (opts[argIdx + 2u].numel() != 4u)
+                if (opts[argIdx + 2u].numel() != 4u) {
                     throw Error("dlmread: range argument must be [R1 C1 R2 C2]",
                                 0, 0, "dlmread", "", "nk:dlmread:badRange");
+                }
                 keel::f64 rng[4]{};
                 opts[argIdx + 2u].copyAsDouble(rng);
-                haveRange = true;
-                r2 = keel::as<keel::usize>(rng[2]);
-                c2 = keel::as<keel::usize>(rng[3]);
-                if (r2 < r1 || c2 < c1)
+                ropts.has_range = true;
+                ropts.last_row = keel::as<keel::usize>(rng[2]);
+                ropts.last_col = keel::as<keel::usize>(rng[3]);
+                if (ropts.last_row < ropts.skip_rows || ropts.last_col < ropts.skip_cols) {
                     throw Error("dlmread: invalid range [R1 C1 R2 C2]",
                                 0, 0, "dlmread", "", "nk:dlmread:badRange");
+                }
             }
         }
     }
 
     const keel::String content = slurpFileLocal(detail::effectiveFs(fs), fname.as_ref(), "dlmread");
-
-    char sep = '\0';
-    if (hasDelim) {
-        if (delim == "\\t") sep = '\t';
-        else sep = delim[0];
-        if (sep == ' ') sep = '\0';
-    } else {
-        keel::usize p = 0u;
-        while (p < content.size()) {
-            keel::usize nl = content.find('\n', p);
-            if (nl == keel::kInvalidIndex) nl = content.size();
-            keel::StringRef ln(content.data() + p, nl - p);
-            while (!ln.empty() && (ln.back() == '\r' || ln.back() == ' ' || ln.back() == '\t'))
-                ln = ln.substr(0u, ln.size() - 1u);
-            if (!ln.empty()) {
-                if (ln.find(',') != keel::kInvalidIndex) sep = ',';
-                else if (ln.find(';') != keel::kInvalidIndex) sep = ';';
-                else if (ln.find('\t') != keel::kInvalidIndex) sep = '\t';
-                else sep = '\0';
-                break;
-            }
-            p = (nl < content.size()) ? nl + 1u : content.size();
-        }
-    }
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::Array<keel::f64>> rows(scratch.allocator());
-    keel::usize lineNo = 0u;
-    keel::usize pos = 0u;
-    while (pos < content.size()) {
-        keel::usize nl = content.find('\n', pos);
-        if (nl == keel::kInvalidIndex) nl = content.size();
-        keel::StringRef raw(content.data() + pos, nl - pos);
-        pos = (nl < content.size()) ? nl + 1u : content.size();
-
-        if (!raw.empty() && raw.back() == '\r')
-            raw = raw.substr(0u, raw.size() - 1u);
-        keel::usize trimmedStart = 0u;
-        while (trimmedStart < raw.size() && (raw[trimmedStart] == ' ' || raw[trimmedStart] == '\t'))
-            ++trimmedStart;
-        if (trimmedStart == raw.size()) {
-            ++lineNo;
-            continue;
-        }
-        if (lineNo < r1) {
-            ++lineNo;
-            continue;
-        }
-        if (haveRange && lineNo > r2)
-            break;
-
-        keel::Array<keel::f64> parsed(scratch.allocator());
-        if (sep == '\0') {
-            keel::usize i = trimmedStart;
-            while (i < raw.size()) {
-                while (i < raw.size() && (raw[i] == ' ' || raw[i] == '\t')) ++i;
-                if (i >= raw.size()) break;
-                keel::usize j = i;
-                while (j < raw.size() && raw[j] != ' ' && raw[j] != '\t') ++j;
-                keel::f64 v = 0.0;
-                if (auto res = keel::parse_f64(raw.substr(i, j - i)); res.is_ok())
-                    v = res.value();
-                parsed.push_back(v);
-                i = j;
-            }
-        } else {
-            keel::usize start = 0u;
-            for (keel::usize i = 0u; i <= raw.size(); ++i) {
-                if (i == raw.size() || raw[i] == sep) {
-                    const char *p = raw.data() + start;
-                    keel::usize n = i - start;
-                    while (n > 0u && (*p == ' ' || *p == '\t')) { ++p; --n; }
-                    while (n > 0u && (p[n - 1u] == ' ' || p[n - 1u] == '\t')) --n;
-                    keel::f64 v = 0.0;
-                    if (n > 0u) {
-                        if (auto res = keel::parse_f64(keel::StringRef(p, n)); res.is_ok())
-                            v = res.value();
-                    }
-                    parsed.push_back(v);
-                    start = i + 1u;
-                }
-            }
-        }
-
-        keel::Array<keel::f64> sliced(scratch.allocator());
-        const keel::usize colEnd = haveRange ? keel::min(parsed.size(), c2 + 1u) : parsed.size();
-        for (keel::usize col = c1; col < colEnd; ++col)
-            sliced.push_back(parsed[col]);
-        rows.push_back(keel::move(sliced));
-        ++lineNo;
-    }
-
-    if (rows.empty())
-        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-    keel::usize maxCols = 0u;
-    for (const auto &r : rows)
-        if (r.size() > maxCols) maxCols = r.size();
-    Value out = Value::matrix(rows.size(), maxCols, ValueType::DOUBLE, mr);
-    keel::f64 *dst = out.doubleDataMut();
-    for (keel::usize r = 0u; r < rows.size(); ++r)
-        for (keel::usize c = 0u; c < maxCols; ++c)
-            dst[c * rows.size() + r] = (c < rows[r].size()) ? rows[r][c] : 0.0;
-    return out;
+    return readMatrixValue(content.as_ref(), ropts, "dlmread", mr);
 }
 
 void dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
               FsContext *fs, keel::Allocator *mr)
 {
-    (void)opts;
-    csvwrite(filename, M, {}, fs, mr);
+    argcheck::checkNargin(2u + opts.size(), 2u, "dlmwrite");
+    if (!filename.isText()) {
+        throw Error("dlmwrite: first argument must be a filename",
+                    0, 0, "dlmwrite", "", "nk:dlmwrite:badFilename");
+    }
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::String delim = keel::String::from(",", scratch.allocator());
+    keel::String newline = keel::String::from("\n", scratch.allocator());
+    keel::usize rowOffset = 0u;
+    keel::usize colOffset = 0u;
+    keel::i32 precision = 15;
+    keel::String customFmt(scratch.allocator());
+    bool appendMode = false;
+
+    keel::usize idx = 0u;
+    if (!opts.empty()) {
+        const Value &first = opts[0];
+        if (!first.isText()) {
+            throw Error("dlmwrite: option or delimiter must be text",
+                        0, 0, "dlmwrite", "", "nk:dlmwrite:badOption");
+        }
+        const keel::String s0 = first.toString();
+        if (opts.size() == 1u && !s0.equals_ignore_ascii_case("-append")) {
+            delim = normalizeDelimString(s0.as_ref(), scratch.allocator());
+            idx = 1u;
+        } else if (opts.size() >= 3u && !isDlmwriteKeywordOrFlag(s0.as_ref())
+                   && opts[1].isScalar() && !opts[1].isText()
+                   && opts[2].isScalar() && !opts[2].isText()) {
+            delim = normalizeDelimString(s0.as_ref(), scratch.allocator());
+            rowOffset = argcheck::floorLength(opts[1], 4, "R", "dlmwrite");
+            colOffset = argcheck::floorLength(opts[2], 5, "C", "dlmwrite");
+            idx = 3u;
+        }
+    }
+
+    while (idx < opts.size()) {
+        if (!opts[idx].isText()) {
+            throw Error("dlmwrite: expected option name or '-append'",
+                        0, 0, "dlmwrite", "", "nk:dlmwrite:badOption");
+        }
+        const keel::String key = opts[idx].toString();
+        if (key.equals_ignore_ascii_case("-append")) {
+            appendMode = true;
+            ++idx;
+            continue;
+        }
+        if (idx + 1u >= opts.size()) {
+            throw Error(keel::format("dlmwrite: missing value for option '{}'", key),
+                        0, 0, "dlmwrite", "", "nk:dlmwrite:nvMismatch");
+        }
+        const Value &val = opts[idx + 1u];
+        idx += 2u;
+
+        if (key.equals_ignore_ascii_case("delimiter")) {
+            if (!val.isText())
+                throw Error("dlmwrite: 'delimiter' must be a text string");
+            delim = normalizeDelimString(val.toString().as_ref(), scratch.allocator());
+        } else if (key.equals_ignore_ascii_case("roffset")) {
+            rowOffset = argcheck::floorLength(val, keel::as<keel::i32>(idx + 2u), "roffset", "dlmwrite");
+        } else if (key.equals_ignore_ascii_case("coffset")) {
+            colOffset = argcheck::floorLength(val, keel::as<keel::i32>(idx + 2u), "coffset", "dlmwrite");
+        } else if (key.equals_ignore_ascii_case("precision")) {
+            if (val.isText()) {
+                customFmt = val.toString();
+            } else {
+                const keel::f64 p = argcheck::expectedReal(val, keel::as<keel::i32>(idx + 2u), "precision", "dlmwrite");
+                precision = argcheck::expectedPositiveInteger(p, keel::as<keel::i32>(idx + 2u), "precision", "dlmwrite");
+                customFmt.clear();
+            }
+        } else if (key.equals_ignore_ascii_case("newline")) {
+            if (!val.isText())
+                throw Error("dlmwrite: 'newline' must be 'pc' or 'unix'");
+            const keel::String nl = val.toString();
+            if (nl.equals_ignore_ascii_case("pc"))
+                newline.assign("\r\n");
+            else if (nl.equals_ignore_ascii_case("unix"))
+                newline.assign("\n");
+            else
+                throw Error("dlmwrite: 'newline' must be 'pc' or 'unix'");
+        } else {
+            throw Error(keel::format("dlmwrite: unrecognized option '{}'", key),
+                        0, 0, "dlmwrite", "", "nk:dlmwrite:badOption");
+        }
+    }
+
+    keel::Array<keel::f64> tmpBuf(scratch.allocator());
+    keel::usize R = 0u, C = 0u;
+    const keel::ArrayRef<keel::f64> vals = extractMatrixDoubles(M, scratch, tmpBuf, R, C);
+
+    keel::String out(scratch.allocator());
+    if (!customFmt.empty()) {
+        out = formatMatrixWithCustomFmt(vals, R, C, delim.as_ref(), newline.as_ref(),
+                                        rowOffset, colOffset, customFmt.as_ref(), scratch.allocator());
+    } else {
+        keel::csv::MatrixWriteOptions wopts;
+        wopts.delimiter = delim.as_ref();
+        wopts.newline = newline.as_ref();
+        wopts.row_offset = rowOffset;
+        wopts.col_offset = colOffset;
+        wopts.precision = precision;
+        wopts.clean_integers = false;
+        wopts.layout = keel::csv::Layout::ColMajor;
+        out = keel::csv::write_matrix(vals, R, C, wopts, scratch.allocator());
+    }
+
+    const keel::String fname = filename.toString();
+    spitFileLocal(detail::effectiveFs(fs), fname.as_ref(), out.as_ref(), "dlmwrite", appendMode);
 }
 
 Value fileread(keel::StringRef filename, FsContext *fs, keel::Allocator *mr)
@@ -608,9 +530,10 @@ void writelines(const Value &lines, keel::StringRef filename, FsContext *fs, kee
         const keel::usize n = lines.numel();
         for (keel::usize i = 0u; i < n; ++i) {
             const Value &cell = lines.cellAt(i);
-            if (!cell.isText())
+            if (!cell.isText()) {
                 throw Error("writelines: each cell element must be a string",
                             0, 0, "writelines", "", "nk:writelines:badCell");
+            }
             append(cell.toString().as_ref());
         }
     } else {
@@ -643,33 +566,9 @@ void type(keel::StringRef filename, keel::FunctionRef<void(keel::StringRef)> out
 
 namespace detail {
 
-namespace {
-
-Value resolveReadPathVal(PluginContext *ctx, const Value &fnameVal, keel::Allocator *mr)
-{
-    if (!ctx || !fnameVal.isText())
-        return fnameVal;
-    const keel::String fname = fnameVal.toString();
-    try {
-        if (const FsContext *fsc = ctx->fsContextPtr()) {
-            auto direct = fsc->resolvePath(fname.as_ref());
-            if (direct.fs && direct.fs->exists(direct.path.as_ref()))
-                return fnameVal;
-        }
-        auto rp = ctx->resolvePath(fname.as_ref());
-        if (rp.fs && rp.fs->exists(rp.path.as_ref()))
-            return Value::fromString(rp.path.as_ref(), mr);
-    } catch (...) {
-    }
-    return fnameVal;
-}
-
-} // namespace
-
 Value io_csvread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr)
 {
-    const Value resolved = resolveReadPathVal(ctx, filename, mr);
-    return csvread(resolved, opts, ctxFsMut(ctx), mr);
+    return csvread(resolveReadPathVal(ctx, filename, mr), opts, ctxFsMut(ctx), mr);
 }
 
 void io_csvwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
@@ -680,8 +579,7 @@ void io_csvwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> op
 
 Value io_dlmread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr)
 {
-    const Value resolved = resolveReadPathVal(ctx, filename, mr);
-    return dlmread(resolved, opts, ctxFsMut(ctx), mr);
+    return dlmread(resolveReadPathVal(ctx, filename, mr), opts, ctxFsMut(ctx), mr);
 }
 
 void io_dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,

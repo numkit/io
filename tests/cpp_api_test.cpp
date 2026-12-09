@@ -81,12 +81,12 @@ TEST_F(IoFixture, InstallRegistersBuiltinsAndClasses)
     EXPECT_TRUE(ctx.hasFunction("io.text", "readmatrix"));
     EXPECT_TRUE(ctx.hasFunction("io.paths", "fullfile"));
     EXPECT_TRUE(ctx.hasFunction("io.paths", "fileparts"));
-    EXPECT_TRUE(ctx.hasFunction("lang", "makeValidName"));
+    EXPECT_FALSE(ctx.hasFunction("lang", "makeValidName"));
 
     EXPECT_TRUE(ctx.hasFunction("", "fopen"));
     EXPECT_TRUE(ctx.hasFunction("", "fprintf"));
-    EXPECT_TRUE(ctx.hasFunction("", "sprintf"));
-    EXPECT_TRUE(ctx.hasFunction("", "sscanf"));
+    EXPECT_FALSE(ctx.hasFunction("", "sprintf"));
+    EXPECT_FALSE(ctx.hasFunction("", "sscanf"));
     EXPECT_TRUE(ctx.hasFunction("", "jsonencode"));
     EXPECT_TRUE(ctx.hasFunction("", "jsondecode"));
     EXPECT_TRUE(ctx.hasFunction("", "weboptions"));
@@ -95,15 +95,13 @@ TEST_F(IoFixture, InstallRegistersBuiltinsAndClasses)
     EXPECT_TRUE(ctx.hasFunction("", "save"));
     EXPECT_TRUE(ctx.hasFunction("", "load"));
     EXPECT_TRUE(ctx.hasFunction("", "readtable"));
+    EXPECT_TRUE(ctx.hasFunction("", "writetable"));
     EXPECT_TRUE(ctx.hasFunction("", "xlsread"));
-    EXPECT_TRUE(ctx.hasFunction("", "h5info"));
-    EXPECT_TRUE(ctx.hasFunction("", "h5create"));
-    EXPECT_TRUE(ctx.hasFunction("", "H5F.open"));
-    EXPECT_TRUE(ctx.hasFunction("", "H5D.read"));
-    EXPECT_TRUE(ctx.hasFunction("", "java.security.MessageDigest.getInstance"));
-
-    EXPECT_NE(ctx.findClass("java.security.MessageDigest"), nullptr);
-    EXPECT_NE(ctx.findClass("H5ML.id"), nullptr);
+    EXPECT_FALSE(ctx.hasFunction("", "h5info"));
+    EXPECT_FALSE(ctx.hasFunction("", "h5create"));
+    EXPECT_FALSE(ctx.hasFunction("", "H5F.open"));
+    EXPECT_FALSE(ctx.hasFunction("", "H5D.read"));
+    EXPECT_FALSE(ctx.hasFunction("", "java.security.MessageDigest.getInstance"));
 }
 
 TEST_F(IoFixture, FileIoBinaryAndTextRoundTrip)
@@ -225,17 +223,81 @@ TEST_F(IoFixture, CsvTextAndPathsApis)
     EXPECT_FALSE(io::tempdir(&ctx.fsContext()).toString().empty());
     EXPECT_FALSE(io::tempname(&ctx.fsContext()).toString().empty());
 
-    // mkdir / isfolder / dir / rmdir via plugin entries
+    // Direct C++20 FS helpers: mkdir / isfolder / isfile / dir / rmdir / pwd / cd / pathsep
+    EXPECT_FALSE(io::pathsep().toString().empty());
+    EXPECT_FALSE(io::pwd(&ctx.fsContext()).toString().empty());
+
     const keel::String sub = tmp.join("sub");
     {
-        Value args[1] = {Value::fromString(sub.as_ref())};
-        Value ok = invoke1("mkdir", args);
-        EXPECT_TRUE(ok.isLogical() && ok.toScalar() == 1.0);
-        EXPECT_TRUE(invoke1("isfolder", args).toScalar() == 1.0);
-        EXPECT_TRUE(invoke1("isfile", args).toScalar() == 0.0);
-        Value okRm = invoke1("rmdir", args);
-        EXPECT_TRUE(okRm.isLogical() && okRm.toScalar() == 1.0);
+        auto [st, msg, msgid] = io::mkdir<3>(Value::fromString(sub.as_ref()), Value(), &ctx.fsContext());
+        EXPECT_TRUE(st.isLogical() && st.toScalar() == 1.0);
+        EXPECT_TRUE(msg.toString().empty());
+        EXPECT_TRUE(msgid.toString().empty());
+        EXPECT_TRUE(io::isfolder(Value::fromString(sub.as_ref()), &ctx.fsContext()).toScalar() == 1.0);
+        EXPECT_TRUE(io::isfile(Value::fromString(sub.as_ref()), &ctx.fsContext()).toScalar() == 0.0);
+
+        const keel::String nestedFile = tmp.join("sub/nested.txt");
+        io::writelines(Value::fromString("nested"), nestedFile.as_ref(), &ctx.fsContext());
+        EXPECT_TRUE(io::isfile(Value::fromString(nestedFile.as_ref()), &ctx.fsContext()).toScalar() == 1.0);
+
+        Value listing = io::dir(Value::fromString(sub.as_ref()), &ctx.fsContext());
+        EXPECT_TRUE(listing.isStructArray() || listing.isStruct());
+
+        Value prevDir = io::cd(Value::fromString(sub.as_ref()), &ctx.fsContext());
+        EXPECT_FALSE(prevDir.toString().empty());
+        (void)io::cd(prevDir, &ctx.fsContext());
+
+        Value recFlag[1] = {Value::fromString("s")};
+        auto [rmOk, rmMsg, rmId] = io::rmdir<3>(Value::fromString(sub.as_ref()), recFlag, &ctx.fsContext());
+        EXPECT_TRUE(rmOk.isLogical() && rmOk.toScalar() == 1.0);
+        EXPECT_TRUE(rmMsg.toString().empty());
+        EXPECT_TRUE(rmId.toString().empty());
+        EXPECT_TRUE(io::isfolder(Value::fromString(sub.as_ref()), &ctx.fsContext()).toScalar() == 0.0);
     }
+}
+
+TEST_F(IoFixture, DlmWriteAndDlmReadVariants)
+{
+    Value m = Value::matrix(2u, 2u, ValueType::DOUBLE);
+    m.doubleDataMut()[0] = 1.25;
+    m.doubleDataMut()[1] = 3.5;
+    m.doubleDataMut()[2] = 2.75;
+    m.doubleDataMut()[3] = 4.125;
+
+    // Positional (delim, R, C)
+    const keel::String posPath = tmp.join("dlm_pos.txt");
+    Value posOpts[3] = {Value::fromString(";"), Value::scalar(1.0), Value::scalar(2.0)};
+    io::dlmwrite(Value::fromString(posPath.as_ref()), m, posOpts, &ctx.fsContext());
+    Value posRead = io::dlmread(Value::fromString(posPath.as_ref()),
+                                {Value::fromString(";"), Value::scalar(1.0), Value::scalar(2.0)},
+                                &ctx.fsContext());
+    ASSERT_EQ(posRead.dims().rows(), 2u);
+    ASSERT_EQ(posRead.dims().cols(), 2u);
+    EXPECT_NEAR(matAt(posRead, 0u, 0u), 1.25, 1e-12);
+    EXPECT_NEAR(matAt(posRead, 1u, 1u), 4.125, 1e-12);
+
+    // NV pairs + -append + precision '%.3f' + newline 'pc'
+    const keel::String nvPath = tmp.join("dlm_nv.tsv");
+    Value nvOpts[8] = {
+        Value::fromString("delimiter"), Value::fromString("\t"),
+        Value::fromString("roffset"), Value::scalar(0.0),
+        Value::fromString("coffset"), Value::scalar(0.0),
+        Value::fromString("precision"), Value::fromString("%.3f"),
+    };
+    io::dlmwrite(Value::fromString(nvPath.as_ref()), m, nvOpts, &ctx.fsContext());
+
+    Value appendOpts[5] = {
+        Value::fromString("-append"),
+        Value::fromString("delimiter"), Value::fromString("\t"),
+        Value::fromString("newline"), Value::fromString("unix"),
+    };
+    io::dlmwrite(Value::fromString(nvPath.as_ref()), m, appendOpts, &ctx.fsContext());
+
+    Value combined = io::dlmread(Value::fromString(nvPath.as_ref()), {}, &ctx.fsContext());
+    ASSERT_EQ(combined.dims().rows(), 4u);
+    ASSERT_EQ(combined.dims().cols(), 2u);
+    EXPECT_NEAR(matAt(combined, 0u, 1u), 2.75, 1e-3);
+    EXPECT_NEAR(matAt(combined, 3u, 1u), 4.125, 1e-12);
 }
 
 TEST_F(IoFixture, JsonEncodeDecodeRoundTrip)
@@ -275,20 +337,8 @@ TEST_F(IoFixture, JsonEncodeDecodeRoundTrip)
     EXPECT_DOUBLE_EQ(objs.structArrayElem(1u).get("x")->toScalar(), 2.0);
 }
 
-TEST_F(IoFixture, PrintScanAndSscanf)
+TEST_F(IoFixture, TextscanAndTextread)
 {
-    Value spArgs[3] = {Value::fromString("%d-%s"), Value::scalar(42.0), Value::fromString("ok")};
-    Value sp = invoke1("sprintf", spArgs);
-    EXPECT_EQ(sp.toString(), "42-ok");
-
-    Value ssArgs[2] = {Value::fromString("10 20 30"), Value::fromString("%f")};
-    Value ssOuts[2];
-    ctx.invoke("", "sscanf", ssArgs, 2u, keel::MutArrayRef<Value>(ssOuts, 2u));
-    ASSERT_EQ(ssOuts[0].numel(), 3u);
-    EXPECT_DOUBLE_EQ(ssOuts[0].doubleData()[0], 10.0);
-    EXPECT_DOUBLE_EQ(ssOuts[0].doubleData()[2], 30.0);
-    EXPECT_DOUBLE_EQ(ssOuts[1].toScalar(), 3.0);
-
     const keel::String tpath = tmp.join("scan.txt");
     Value lines = Value::cell(2u, 1u);
     lines.cellAt(0u) = Value::fromString("x 1.5");
@@ -346,29 +396,6 @@ TEST_F(IoFixture, GzipAndZipRoundTrip)
     ASSERT_EQ(unzipList.numel(), 1u);
 }
 
-TEST_F(IoFixture, JavaSecurityMessageDigestSha256)
-{
-    Value algoArgs[1] = {Value::fromString("SHA-256")};
-    Value md = invoke1("java.security.MessageDigest.getInstance", algoArgs);
-    ASSERT_TRUE(md.isObject());
-
-    Value msg = Value::matrix(1u, 3u, ValueType::UINT8);
-    msg.uint8DataMut()[0] = 'a';
-    msg.uint8DataMut()[1] = 'b';
-    msg.uint8DataMut()[2] = 'c';
-    Value updArgs[2] = {md, msg};
-    invoke0("update", updArgs);
-
-    Value digArgs[1] = {md};
-    Value digest = invoke1("digest", digArgs);
-    ASSERT_EQ(digest.type(), ValueType::INT8);
-    ASSERT_EQ(digest.numel(), 32u);
-    EXPECT_EQ(static_cast<unsigned char>(digest.int8Data()[0]), 0xba);
-    EXPECT_EQ(static_cast<unsigned char>(digest.int8Data()[1]), 0x78);
-    EXPECT_EQ(static_cast<unsigned char>(digest.int8Data()[2]), 0x16);
-    EXPECT_EQ(static_cast<unsigned char>(digest.int8Data()[3]), 0xbf);
-}
-
 TEST_F(IoFixture, SaveAndLoadMatRoundTrip)
 {
     Value a = Value::matrix(2u, 2u, ValueType::DOUBLE);
@@ -399,14 +426,10 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
         Value::fromString("Timeout"), Value::scalar(7.0),
         Value::fromString("ContentType"), Value::fromString("json")
     };
-    Value wo = io::weboptions(woArgs);
+    const Value wo = io::weboptions(woArgs);
     ASSERT_TRUE(wo.isStruct());
     EXPECT_DOUBLE_EQ(wo.field("Timeout").toScalar(), 7.0);
     EXPECT_EQ(wo.field("ContentType").toString(), "json");
-
-    Value mvArgs[1] = {Value::fromString("1st col!")};
-    Value valid = invoke1("makeValidName", mvArgs);
-    EXPECT_EQ(valid.toString(), "x1st_col_");
 
     const keel::String csvPath = tmp.join("tbl.csv");
     Value lines = Value::cell(3u, 1u);
@@ -415,100 +438,44 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
     lines.cellAt(2u) = Value::fromString("Bob,NA");
     io::writelines(lines, csvPath.as_ref(), &ctx.fsContext());
 
-    Value detArgs[1] = {Value::fromString(csvPath.as_ref())};
-    Value opts = invoke1("detectImportOptions", detArgs);
+    Value opts = io::detectImportOptions(Value::fromString(csvPath.as_ref()), {}, &ctx.fsContext());
     ASSERT_TRUE(opts.isStruct());
 
-    Value svArgs[3] = {opts, Value::fromString("TreatAsMissing"), Value::fromString("NA")};
-    opts = invoke1("setvaropts", svArgs);
+    Value svOpts[2] = {Value::fromString("TreatAsMissing"), Value::fromString("NA")};
+    opts = io::setvaropts(opts, svOpts);
 
-    Value rtArgs[2] = {Value::fromString(csvPath.as_ref()), opts};
-    Value tbl = invoke1("readtable", rtArgs);
+    Value rtOpts[1] = {opts};
+    Value tbl = io::readtable(Value::fromString(csvPath.as_ref()), rtOpts, &ctx.fsContext());
     ASSERT_TRUE(tbl.isObject());
     EXPECT_EQ(tbl.objectClassNameRef(), "table");
 
     const keel::String outCsv = tmp.join("tbl_out.csv");
-    Value wtArgs[2] = {tbl, Value::fromString(outCsv.as_ref())};
-    invoke0("writetable", wtArgs);
-    Value backText = io::fileread(outCsv.as_ref(), &ctx.fsContext());
-    EXPECT_NE(backText.toString().as_ref().find("Alice"), keel::kInvalidIndex);
-}
+    Value wtCsv[1] = {Value::fromString(outCsv.as_ref())};
+    io::writetable(tbl, wtCsv, &ctx.fsContext());
+    Value tblCsvBack = io::readtable(Value::fromString(outCsv.as_ref()), {}, &ctx.fsContext());
+    ASSERT_TRUE(tblCsvBack.isObject());
+    EXPECT_EQ(tblCsvBack.objectClassNameRef(), "table");
 
-TEST_F(IoFixture, Hdf5HighAndLowLevelRoundTrip)
-{
-    const keel::String h5Path = tmp.join("data.h5");
-    Value sz = Value::matrix(1u, 2u, ValueType::DOUBLE);
-    sz.doubleDataMut()[0] = 2.0;
-    sz.doubleDataMut()[1] = 3.0;
+    // XLSX round-trip via writetable -> readtable + xlsread
+    const keel::String outXlsx = tmp.join("tbl_out.xlsx");
+    Value wtXlsx[1] = {Value::fromString(outXlsx.as_ref())};
+    io::writetable(tbl, wtXlsx, &ctx.fsContext());
 
-    {
-        Value args[3] = {Value::fromString(h5Path.as_ref()), Value::fromString("/ds"), sz};
-        invoke0("h5create", args);
-    }
+    Value tblXlsxBack = io::readtable(Value::fromString(outXlsx.as_ref()), {}, &ctx.fsContext());
+    ASSERT_TRUE(tblXlsxBack.isObject());
+    EXPECT_EQ(tblXlsxBack.objectClassNameRef(), "table");
 
-    Value data = Value::matrix(2u, 3u, ValueType::DOUBLE);
-    for (keel::usize i = 0u; i < 6u; ++i)
-        data.doubleDataMut()[i] = keel::as<keel::f64>(i + 1u);
+    Value numOnly = io::xlsread(Value::fromString(outXlsx.as_ref()), {}, &ctx.fsContext());
+    ASSERT_GE(numOnly.dims().rows(), 1u);
+    EXPECT_DOUBLE_EQ(numOnly.doubleData()[0], 95.0);
 
-    {
-        Value args[3] = {Value::fromString(h5Path.as_ref()), Value::fromString("/ds"), data};
-        invoke0("h5write", args);
-    }
-
-    {
-        Value args[4] = {Value::fromString(h5Path.as_ref()), Value::fromString("/ds"),
-                         Value::fromString("unit"), Value::fromString("m/s")};
-        invoke0("h5writeatt", args);
-    }
-
-    {
-        Value args[2] = {Value::fromString(h5Path.as_ref()), Value::fromString("/ds")};
-        Value back = invoke1("h5read", args);
-        ASSERT_EQ(back.dims().rows(), 2u);
-        ASSERT_EQ(back.dims().cols(), 3u);
-        EXPECT_DOUBLE_EQ(back.doubleData()[0], 1.0);
-        EXPECT_DOUBLE_EQ(back.doubleData()[5], 6.0);
-    }
-
-    {
-        Value args[3] = {Value::fromString(h5Path.as_ref()), Value::fromString("/ds"),
-                         Value::fromString("unit")};
-        Value att = invoke1("h5readatt", args);
-        EXPECT_EQ(att.toString(), "m/s");
-    }
-
-    {
-        Value args[1] = {Value::fromString(h5Path.as_ref())};
-        Value info = invoke1("h5info", args);
-        ASSERT_TRUE(info.isStruct());
-        EXPECT_TRUE(info.field("Datasets").isStructArray() || info.field("Datasets").isStruct());
-    }
-
-    // Low-level H5F / H5D / H5S
-    Value fid;
-    {
-        Value args[3] = {Value::fromString(h5Path.as_ref()), Value::fromString("H5F_ACC_RDONLY"),
-                         Value::fromString("H5P_DEFAULT")};
-        fid = invoke1("H5F.open", args);
-        ASSERT_TRUE(fid.isObject());
-    }
-    Value did;
-    {
-        Value args[2] = {fid, Value::fromString("/ds")};
-        did = invoke1("H5D.open", args);
-        ASSERT_TRUE(did.isObject());
-    }
-    {
-        Value args[1] = {did};
-        Value readBack = invoke1("H5D.read", args);
-        ASSERT_EQ(readBack.numel(), 6u);
-        EXPECT_DOUBLE_EQ(readBack.doubleData()[2], 3.0);
-        invoke0("H5D.close", args);
-    }
-    {
-        Value args[1] = {fid};
-        invoke0("H5F.close", args);
-    }
+    auto [xNum, xTxt, xRaw] = io::xlsread<3>(Value::fromString(outXlsx.as_ref()), {}, &ctx.fsContext());
+    ASSERT_GE(xNum.dims().rows(), 1u);
+    EXPECT_DOUBLE_EQ(xNum.doubleData()[0], 95.0);
+    ASSERT_TRUE(xTxt.isCell());
+    ASSERT_TRUE(xRaw.isCell());
+    EXPECT_EQ(xTxt.cellAt(0u).toString(), "Name");
+    EXPECT_EQ(xRaw.cellAt(0u).toString(), "Name");
 }
 
 } // namespace

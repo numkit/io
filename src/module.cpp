@@ -4,7 +4,6 @@
 #include "io_internal.hpp"
 
 #include <numkit/sys/bind.hpp>
-#include <numkit/value/text_format.hpp>
 
 namespace numkit::io {
 
@@ -55,8 +54,8 @@ constexpr BuiltinEntry kPathEntries[] = {
 constexpr BuiltinEntry kFsGeneralEntries[] = {
     sys::entry<"pwd", &detail::io_pwd>(),
     sys::entryMultiCtx<"cd", 0u, 1u, 1u, &detail::io_cd, true>(),
-    sys::entryMultiCtx<"mkdir", 1u, 2u, 2u, &detail::io_mkdir, true>(),
-    sys::entryMultiCtx<"rmdir", 1u, 1u, 2u, &detail::io_rmdir, true>(),
+    sys::entryMultiCtx<"mkdir", 1u, 2u, 3u, &detail::io_mkdir, true>(),
+    sys::entryMultiOptsCtx<"rmdir", 1u, 1u, 3u, &detail::io_rmdir, true>(),
     sys::entryMultiCtx<"dir", 0u, 1u, 1u, &detail::io_dir, true>(),
     sys::entryMultiCtx<"ls", 0u, 1u, 1u, &detail::io_ls, true>(),
     sys::entry<"isfile", &detail::io_isfile>(),
@@ -69,8 +68,6 @@ constexpr BuiltinEntry kPrintScanEntries[] = {
     sys::entry<"fscanf", &detail::io_fscanf, 2u, 2u>(),
     sys::entry<"textscan", &detail::io_textscan, 2u, 1u>(),
     sys::entry<"textread", static_cast<TextreadFn>(&textread), 1u, 64u>(),
-    sys::entry<"sprintf", &numkit::sprintfCall, 1u>(),
-    sys::entry<"sscanf", &detail::io_sscanf, 2u, 4u>(),
 };
 
 constexpr BuiltinEntry kJsonWebArchiveEntries[] = {
@@ -87,26 +84,12 @@ constexpr BuiltinEntry kJsonWebArchiveEntries[] = {
     sys::entry<"gunzip", &detail::io_gunzip, 1u, 1u>(),
 };
 
-constexpr BuiltinEntry kLangNameEntries[] = {
-    sys::entry<"makeValidName", &detail::io_makeValidNameMulti, 1u, 2u>(),
-};
-
 constexpr BuiltinEntry kTableEntries[] = {
     sys::entry<"detectImportOptions", &detail::io_detectImportOptions, 1u>(),
     sys::entry<"setvaropts", &detail::io_setvaropts, 3u>(),
     sys::entry<"readtable", &detail::io_readtable, 1u>(),
     sys::entry<"writetable", &detail::io_writetable, 1u>(),
     sys::entry<"xlsread", &detail::io_xlsread, 1u, 3u>(),
-};
-
-constexpr BuiltinEntry kHdf5HighEntries[] = {
-    sys::entry<"h5info", &detail::io_h5info, 1u>(),
-    sys::entry<"h5disp", &detail::io_h5disp, 1u>(),
-    sys::entry<"h5create", &detail::io_h5create, 3u>(),
-    sys::entry<"h5read", &detail::io_h5read, 2u>(),
-    sys::entry<"h5write", &detail::io_h5write, 3u>(),
-    sys::entry<"h5readatt", &detail::io_h5readatt, 3u>(),
-    sys::entry<"h5writeatt", &detail::io_h5writeatt, 4u>(),
 };
 
 } // namespace
@@ -116,7 +99,6 @@ void install(PluginContext &ctx)
     ctx.registerFunctions("io.file_io", keel::ArrayRef<BuiltinEntry>(kFileIoEntries));
     ctx.registerFunctions("io.text", keel::ArrayRef<BuiltinEntry>(kTextEntries));
     ctx.registerFunctions("io.paths", keel::ArrayRef<BuiltinEntry>(kPathEntries));
-    ctx.registerFunctions("lang", keel::ArrayRef<BuiltinEntry>(kLangNameEntries));
 
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kFileIoEntries));
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kTextEntries));
@@ -124,13 +106,9 @@ void install(PluginContext &ctx)
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kFsGeneralEntries));
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kPrintScanEntries));
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kJsonWebArchiveEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kLangNameEntries));
     ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kTableEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kHdf5HighEntries));
 
     detail::registerRuntimeIo(ctx);
-    detail::registerJavaSecurity(ctx);
-    detail::registerHdf5LowLevel(ctx);
 }
 
 } // namespace numkit::io

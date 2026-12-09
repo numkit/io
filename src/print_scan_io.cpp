@@ -657,18 +657,6 @@ void io_textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> opts,
     textscan(src, fmt, opts, ctxFsMut(ctx), outs, mr);
 }
 
-void io_sscanf(const Value &str, const Value &fmt, keel::ArrayRef<Value> opts,
-               keel::MutArrayRef<Value> outs, keel::Allocator *mr)
-{
-    keel::Array<Value> fullArgs(mr);
-    fullArgs.reserve(2u + opts.size());
-    fullArgs.push_back(str);
-    fullArgs.push_back(fmt);
-    for (const auto &v : opts)
-        fullArgs.push_back(v);
-    numkit::sscanf(keel::ArrayRef<Value>(fullArgs.data(), fullArgs.size()), outs, mr);
-}
-
 namespace {
 
 void builtin_fprintf(keel::ArrayRef<Value> args, keel::usize nargout,

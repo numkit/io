@@ -7,10 +7,10 @@
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/core.h>
+#include <keel/csv.h>
 #include <keel/exception.h>
 #include <keel/format.h>
 #include <keel/memory.h>
-#include <keel/number.h>
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <keel/utf8.h>
@@ -26,6 +26,12 @@ void saveAsciiCtx(PluginContext *ctx, Environment *env,
     if (varnames.empty())
         throw Error("save: at least one variable name is required");
 
+    keel::ArenaTemp scratch = keel::get_scratch(ctx ? ctx->allocator() : nullptr);
+    keel::csv::MatrixWriteOptions wopts;
+    wopts.delimiter = " ";
+    wopts.precision = 17;
+    wopts.layout = keel::csv::Layout::ColMajor;
+
     keel::String out;
     for (keel::usize vi = 0u; vi < varnames.size(); ++vi) {
         const Value *v = ctx ? ctx->getEnvVar(env, varnames[vi].as_ref()) : nullptr;
@@ -38,14 +44,8 @@ void saveAsciiCtx(PluginContext *ctx, Environment *env,
         const keel::usize cols = d.cols();
         if (vi > 0u) out.push_back('\n');
         if (rows == 0u || cols == 0u) continue;
-        for (keel::usize r = 0u; r < rows; ++r) {
-            for (keel::usize c = 0u; c < cols; ++c) {
-                if (c > 0u) out.push_back(' ');
-                char buf[64];
-                out.append(keel::format_f64_general_to((*v)(r, c), 17, buf));
-            }
-            out.push_back('\n');
-        }
+        const keel::ArrayRef<keel::f64> vals = v->viewDouble(scratch);
+        out.append(keel::csv::write_matrix(vals, rows, cols, wopts, scratch.allocator()).as_ref());
     }
 
     auto resolved = resolveWithCtx(ctx, filename);
@@ -73,58 +73,33 @@ void loadAsciiCtx(PluginContext *ctx, Environment *env,
         throw Error(keel::format("load: {}", e.what()));
     }
 
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::Array<keel::f64>> rows(scratch.allocator());
-    keel::String line(scratch.allocator());
-    keel::usize p = 0u;
-    while (p <= content.size()) {
-        const keel::usize nl = content.find('\n', p);
-        const keel::usize end = (nl == keel::kInvalidIndex) ? content.size() : nl;
-        if (end == p && nl == keel::kInvalidIndex) break;
-        line.assign(content.substr(p, end - p));
-        p = (nl == keel::kInvalidIndex) ? content.size() + 1u : nl + 1u;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+    keel::csv::MatrixReadOptions ropts;
+    ropts.allow_comments = true;
+    ropts.strict_tokens = true;
+    ropts.require_non_empty = true;
+    ropts.require_uniform_cols = true;
+    ropts.layout = keel::csv::Layout::ColMajor;
 
-        keel::usize ws = 0u;
-        while (ws < line.size() && (line[ws] == ' ' || line[ws] == '\t'))
-            ++ws;
-        if (ws == line.size()) continue;
-        if (line[ws] == '%' || line[ws] == '#') continue;
-
-        keel::Array<keel::f64> row(scratch.allocator());
-        keel::usize q = ws;
-        while (q < line.size()) {
-            while (q < line.size() && (keel::is_ascii_space(line[q]) || line[q] == ',')) ++q;
-            if (q >= line.size()) break;
-            const keel::usize tstart = q;
-            while (q < line.size() && !keel::is_ascii_space(line[q]) && line[q] != ',') ++q;
-            const keel::StringRef tok = line.as_ref().substr(tstart, q - tstart);
-            const auto parsed = keel::parse_f64(tok);
-            if (!parsed.is_ok())
-                throw Error(keel::format("load: parse error near '{}'", line.substr(tstart)));
-            row.push_back(parsed.value());
+    auto res = keel::csv::read_matrix(content.as_ref(), ropts, mr);
+    if (!res.is_ok()) {
+        const auto &err = res.error();
+        switch (err.code) {
+            case keel::csv::ErrorCode::EmptyData:
+                throw Error("load: no numeric data found");
+            case keel::csv::ErrorCode::InconsistentColumns:
+                throw Error("load: inconsistent column count across rows");
+            default:
+                throw Error(keel::format("load: {}", err.message));
         }
-        rows.push_back(keel::move(row));
     }
 
-    if (rows.empty())
-        throw Error("load: no numeric data found");
-    const keel::usize cols = rows[0].size();
-    for (auto &r : rows) {
-        if (r.size() != cols)
-            throw Error("load: inconsistent column count across rows");
-    }
-    const keel::usize nrows = rows.size();
-
+    const auto &mat = res.value();
     Value M;
-    if (nrows == 1u && cols == 1u) {
-        M = Value::scalar(rows[0][0], mr);
+    if (mat.rows == 1u && mat.cols == 1u) {
+        M = Value::scalar(mat.data[0], mr);
     } else {
-        M = Value::matrix(nrows, cols, ValueType::DOUBLE, mr);
-        keel::f64 *data = M.doubleDataMut();
-        for (keel::usize r = 0u; r < nrows; ++r)
-            for (keel::usize c = 0u; c < cols; ++c)
-                data[c * nrows + r] = rows[r][c];
+        M = Value::matrix(mat.rows, mat.cols, ValueType::DOUBLE, mr);
+        keel::mem_copy(M.doubleDataMut(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
     }
 
     if (!outs.empty()) {

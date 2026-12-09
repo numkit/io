@@ -1,6 +1,6 @@
 /// @file io.hpp
-/// @defgroup group_io Input/Output, File Formats, Web, Archives, and HDF5
-/// @brief Low-level and high-level file I/O, CSV/delimited text, paths, JSON, HTTP web client, ZIP/GZIP archives, MAT-file persistence, tabular import/export, message digests, and HDF5.
+/// @defgroup group_io Input/Output, File Formats, Web, Archives, and Tables
+/// @brief Low-level and high-level file I/O, CSV/delimited text, paths, filesystem commands, JSON, HTTP web client, ZIP/GZIP archives, MAT-file persistence, and tabular/spreadsheet I/O.
 #pragma once
 
 #include <keel/core.h>
@@ -39,8 +39,8 @@ namespace numkit::io {
 /// @addtogroup group_io
 /// @{
 
-/// @brief Register all I/O, format, web, archive, persistence, digest, and HDF5 builtins into \p ctx.
-/// @param ctx  Target plugin context receiving the I/O entries and classes.
+/// @brief Register all I/O, format, web, archive, persistence, and table builtins into \p ctx.
+/// @param ctx  Target plugin context receiving the I/O entries.
 NUMKIT_IO_API void install(PluginContext &ctx);
 
 // ── File I/O ──────────────────────────────────────────────────────────────────
@@ -513,6 +513,105 @@ template <keel::usize N> requires (N >= 1u && N <= 3u)
 /// @return     CHAR path list.
 [[nodiscard]] NUMKIT_IO_API Value genpath(keel::StringRef dir, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
+/// @brief Host search-path list separator (`s = pathsep()`).
+/// @param mr  Memory resource for output allocation (`nullptr` for process default).
+/// @return    STRING scalar separator (`";"` on Windows, `":"` on POSIX).
+[[nodiscard]] NUMKIT_IO_API Value pathsep(keel::Allocator *mr = nullptr);
+
+/// @brief Return current working directory (`d = pwd()`).
+/// @param fs  Filesystem session (`nullptr` uses native default).
+/// @param mr  Memory resource for output allocation (`nullptr` for process default).
+/// @return    Working directory path as a STRING scalar.
+[[nodiscard]] NUMKIT_IO_API Value pwd(FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Query or change current working directory (`prev = cd([dir])`).
+/// @param dir  Target directory path (or unset to query current working directory).
+/// @param fs   Filesystem session (`nullptr` uses native default).
+/// @param mr   Memory resource for output allocation (`nullptr` for process default).
+/// @return     Previous (or current when \p dir is unset) working directory as a STRING scalar.
+[[nodiscard]] NUMKIT_IO_API Value cd(const Value &dir = Value(), FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Create a directory (`[status, msg, msgid] = mkdir([parent, ]folder)`).
+/// @param first   Folder path, or parent folder when \p second is provided.
+/// @param second  Optional child folder name relative to \p first.
+/// @param fs      Filesystem session (`nullptr` uses native default).
+/// @param outs    Output slice (`[status]`, `[status, msg]`, or `[status, msg, msgid]`).
+/// @param mr      Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IO_API void mkdir(const Value &first, const Value &second, FsContext *fs, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param first   Folder path, or parent folder when \p second is provided.
+/// @param second  Optional child folder name relative to \p first.
+/// @param fs      Filesystem session (`nullptr` uses native default).
+/// @param mr      Memory resource for output allocation (`nullptr` for process default).
+/// @return        Logical scalar `true` on success.
+[[nodiscard]] inline Value mkdir(const Value &first, const Value &second = Value(), FsContext *fs = nullptr, keel::Allocator *mr = nullptr) {
+    Value out; mkdir(first, second, fs, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref mkdir returning `[status]`, `[status, msg]`, or `[status, msg, msgid]`.
+/// @tparam N      Output arity in `[1, 3]`.
+/// @param first   Folder path, or parent folder when \p second is provided.
+/// @param second  Optional child folder name relative to \p first.
+/// @param fs      Filesystem session (`nullptr` uses native default).
+/// @param mr      Memory resource for output allocation (`nullptr` for process default).
+/// @return        Structured tuple `{status[, msg[, msgid]]}`.
+template <keel::usize N> requires (N >= 1u && N <= 3u)
+[[nodiscard]] inline ValueOut<N> mkdir(const Value &first, const Value &second = Value(), FsContext *fs = nullptr, keel::Allocator *mr = nullptr) {
+    Value buf[N]; mkdir(first, second, fs, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Remove a directory (`[status, msg, msgid] = rmdir(dir[, 's'])`).
+/// @param dir   Directory path to remove.
+/// @param opts  Optional `{'s'}` flag for recursive removal.
+/// @param fs    Filesystem session (`nullptr` uses native default).
+/// @param outs  Output slice (`[status]`, `[status, msg]`, or `[status, msg, msgid]`).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IO_API void rmdir(const Value &dir, keel::ArrayRef<Value> opts, FsContext *fs, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param dir   Directory path to remove.
+/// @param opts  Optional `{'s'}` flag for recursive removal.
+/// @param fs    Filesystem session (`nullptr` uses native default).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Logical scalar `true` on success.
+[[nodiscard]] inline Value rmdir(const Value &dir, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr) {
+    Value out; rmdir(dir, opts, fs, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref rmdir returning `[status]`, `[status, msg]`, or `[status, msg, msgid]`.
+/// @tparam N    Output arity in `[1, 3]`.
+/// @param dir   Directory path to remove.
+/// @param opts  Optional `{'s'}` flag for recursive removal.
+/// @param fs    Filesystem session (`nullptr` uses native default).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `{status[, msg[, msgid]]}`.
+template <keel::usize N> requires (N >= 1u && N <= 3u)
+[[nodiscard]] inline ValueOut<N> rmdir(const Value &dir, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr) {
+    Value buf[N]; rmdir(dir, opts, fs, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief List folder contents as a struct array (`listing = dir([target])`).
+/// @param target  Directory path, file path, or glob pattern (unset lists `"."`).
+/// @param fs      Filesystem session (`nullptr` uses native default).
+/// @param mr      Memory resource for output allocation (`nullptr` for process default).
+/// @return        Struct array with fields `name`, `folder`, `isdir`, `bytes`, `datenum`, and `date`.
+[[nodiscard]] NUMKIT_IO_API Value dir(const Value &target = Value(), FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Test whether path(s) refer to existing regular files (`tf = isfile(path)`).
+/// @param path  Path string, char vector, string array, or cell array of paths.
+/// @param fs    Filesystem session (`nullptr` uses native default).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Logical scalar or array matching the shape of \p path.
+[[nodiscard]] NUMKIT_IO_API Value isfile(const Value &path, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Test whether path(s) refer to existing directories (`tf = isfolder(path)`).
+/// @param path  Path string, char vector, string array, or cell array of paths.
+/// @param fs    Filesystem session (`nullptr` uses native default).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Logical scalar or array matching the shape of \p path.
+[[nodiscard]] NUMKIT_IO_API Value isfolder(const Value &path, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
 // ── JSON ──────────────────────────────────────────────────────────────────────
 
 /// @brief Encode a Value into a JSON character array (`s = jsonencode(v[, 'PrettyPrint', tf[, 'ConvertInfAndNaN', tf]])`).
@@ -724,6 +823,68 @@ NUMKIT_IO_API void saveMat(const Value &varsStruct, keel::StringRef filename, ke
 /// @param mr        Memory resource for output allocation (`nullptr` for process default).
 /// @return          Scalar struct mapping variable names to decoded Values.
 [[nodiscard]] NUMKIT_IO_API Value loadMat(keel::StringRef filename, keel::ArrayRef<keel::StringRef> varnames = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+// ── Tabular & Spreadsheet I/O ─────────────────────────────────────────────────
+
+/// @brief Detect import options from a CSV or spreadsheet file (`opts = detectImportOptions(filename[, Name, Value...])`).
+/// @param filename  Input CSV, TSV, `.xls`, or `.xlsx` path.
+/// @param opts      Optional Name-Value pairs (`'Sheet'`, `'VariableNamingRule'`).
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+/// @return          Import options struct Value.
+[[nodiscard]] NUMKIT_IO_API Value detectImportOptions(const Value &filename, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Modify variable import options (`opts = setvaropts(optsIn, [vars, ]Name, Value, ...)`).
+/// @param optsIn  Input import options struct from @ref detectImportOptions.
+/// @param opts    Optional variable selector followed by Name-Value pairs (e.g. `'TreatAsMissing'`).
+/// @param mr      Memory resource for output allocation (`nullptr` for process default).
+/// @return        Updated import options struct Value.
+[[nodiscard]] NUMKIT_IO_API Value setvaropts(const Value &optsIn, keel::ArrayRef<Value> opts = {}, keel::Allocator *mr = nullptr);
+
+/// @brief Import a table from a delimited text or spreadsheet file (`T = readtable(filename[, opts][, Name, Value...])`).
+/// @param filename  Input CSV, TSV, `.xls`, or `.xlsx` path.
+/// @param opts      Optional import options struct and Name-Value pairs (`'Sheet'`, `'VariableNamingRule'`, `'ReadVariableNames'`, `'TreatAsMissing'`).
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+/// @return          Imported `table` object Value.
+[[nodiscard]] NUMKIT_IO_API Value readtable(const Value &filename, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Export a `table` object to a CSV or `.xlsx` file (`writetable(T[, filename])`).
+/// @param tbl   Table object Value to export.
+/// @param opts  Optional destination filename (defaults to `"table.txt"`).
+/// @param fs    Filesystem session (`nullptr` uses native default).
+/// @param mr    Memory resource (`nullptr` for process default).
+NUMKIT_IO_API void writetable(const Value &tbl, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Read numeric, text, and raw cell data from a spreadsheet or CSV file (`[num, txt, raw] = xlsread(filename[, sheet])`).
+/// @param filename  Input `.xls`, `.xlsx`, or delimited text path.
+/// @param opts      Optional worksheet name or 1-based sheet index.
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param outs      Output slice (`[num]`, `[num, txt]`, or `[num, txt, raw]`).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_IO_API void xlsread(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param filename  Input `.xls`, `.xlsx`, or delimited text path.
+/// @param opts      Optional worksheet name or 1-based sheet index.
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+/// @return          Numeric DOUBLE matrix `num`.
+[[nodiscard]] inline Value xlsread(const Value &filename, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr) {
+    Value out; xlsread(filename, opts, fs, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref xlsread returning `[num]`, `[num, txt]`, or `[num, txt, raw]`.
+/// @tparam N        Output arity in `[1, 3]`.
+/// @param filename  Input `.xls`, `.xlsx`, or delimited text path.
+/// @param opts      Optional worksheet name or 1-based sheet index.
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+/// @return          Structured tuple `{num[, txt[, raw]]}`.
+template <keel::usize N> requires (N >= 1u && N <= 3u)
+[[nodiscard]] inline ValueOut<N> xlsread(const Value &filename, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr) {
+    Value buf[N]; xlsread(filename, opts, fs, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @}
 

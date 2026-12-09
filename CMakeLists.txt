@@ -15,10 +15,10 @@ include(FetchContent)
 foreach(_keel_pair
     "KEEL:keel"
     "KEEL_COMPRESS:compress"
-    "KEEL_HDF5:hdf5"
+    "KEEL_CSV:csv"
+    "KEEL_XLS:xls"
     "KEEL_MATFILE:matfile"
     "KEEL_HTTP:http"
-    "KEEL_CRYPTO:crypto"
     "KEEL_JSON:json"
     "KEEL_RANDOM:random"
     "KEEL_VMATH:vmath"
@@ -69,11 +69,10 @@ endif()
 set(KEEL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_COMPRESS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_COMPRESS_WITH_HIGHWAY ${NUMKIT_WITH_SIMD} CACHE BOOL "" FORCE)
-set(KEEL_HDF5_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(KEEL_HDF5_WITH_HIGHWAY ${NUMKIT_WITH_SIMD} CACHE BOOL "" FORCE)
+set(KEEL_CSV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(KEEL_XLS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_MATFILE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_HTTP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(KEEL_CRYPTO_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_JSON_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 
 if(NOT TARGET keel::keel)
@@ -95,15 +94,15 @@ if(NOT TARGET keel::compress)
     FetchContent_MakeAvailable(keel_compress)
 endif()
 
-if(NOT TARGET keel::hdf5)
-    find_package(keel_hdf5 QUIET CONFIG)
-    if(TARGET keel::keel_hdf5 AND NOT TARGET keel::hdf5)
-        add_library(keel::hdf5 ALIAS keel::keel_hdf5)
+if(NOT TARGET keel::csv)
+    find_package(keel_csv QUIET CONFIG)
+    if(TARGET keel::keel_csv AND NOT TARGET keel::csv)
+        add_library(keel::csv ALIAS keel::keel_csv)
     endif()
 endif()
-if(NOT TARGET keel::hdf5)
-    FetchContent_Declare(keel_hdf5 GIT_REPOSITORY https://github.com/keelcpp/hdf5.git GIT_TAG main)
-    FetchContent_MakeAvailable(keel_hdf5)
+if(NOT TARGET keel::csv)
+    FetchContent_Declare(keel_csv GIT_REPOSITORY https://github.com/keelcpp/csv.git GIT_TAG main)
+    FetchContent_MakeAvailable(keel_csv)
 endif()
 
 if(NOT TARGET keel::matfile)
@@ -128,15 +127,15 @@ if(NOT TARGET keel::http)
     FetchContent_MakeAvailable(keel_http)
 endif()
 
-if(NOT TARGET keel::crypto)
-    find_package(keel_crypto QUIET CONFIG)
-    if(TARGET keel::keel_crypto AND NOT TARGET keel::crypto)
-        add_library(keel::crypto ALIAS keel::keel_crypto)
+if(NOT TARGET keel::xls)
+    find_package(keel_xls QUIET CONFIG)
+    if(TARGET keel::keel_xls AND NOT TARGET keel::xls)
+        add_library(keel::xls ALIAS keel::keel_xls)
     endif()
 endif()
-if(NOT TARGET keel::crypto)
-    FetchContent_Declare(keel_crypto GIT_REPOSITORY https://github.com/keelcpp/crypto.git GIT_TAG main)
-    FetchContent_MakeAvailable(keel_crypto)
+if(NOT TARGET keel::xls)
+    FetchContent_Declare(keel_xls GIT_REPOSITORY https://github.com/keelcpp/xls.git GIT_TAG main)
+    FetchContent_MakeAvailable(keel_xls)
 endif()
 
 if(NOT TARGET keel::json)
@@ -158,23 +157,10 @@ add_library(numkit_io STATIC
     src/json.cpp
     src/web.cpp
     src/archive.cpp
-    src/crypto_digest.cpp
     src/saveload.cpp
     src/saveload_ascii.cpp
     src/saveload_mat.cpp
     src/table_io.cpp
-    src/xls_biff8.cpp
-    src/hdf5_high_info.cpp
-    src/hdf5_high_rw.cpp
-    src/hdf5_low_core.cpp
-    src/hdf5_low_fg.cpp
-    src/hdf5_low_h5d_h5a.cpp
-    src/hdf5_low_h5s.cpp
-    src/hdf5_low_h5t.cpp
-    src/hdf5_low_links_obj.cpp
-    src/hdf5_low_plist.cpp
-    src/hdf5_low_plist_ext.cpp
-    src/hdf5_low_refs_ds.cpp
     src/module.cpp
 )
 add_library(numkit::io ALIAS numkit_io)
@@ -195,11 +181,11 @@ target_link_libraries(numkit_io
         numkit_sys
     PRIVATE
         keel::keel
-        keel::hdf5
+        keel::csv
+        keel::xls
         keel::matfile
         keel::compress
         keel::http
-        keel::crypto
         keel::json
 )
 

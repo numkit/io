@@ -85,35 +85,30 @@ inline bool globMatch(keel::StringRef pat, keel::StringRef text) noexcept
     return pi == pat.size();
 }
 
-inline keel::String makeValidIdStr(keel::StringRef raw, keel::Allocator *alloc = nullptr)
-{
-    keel::usize a = 0u, b = raw.size();
-    while (a < b && keel::is_ascii_space(raw[a])) ++a;
-    while (b > a && keel::is_ascii_space(raw[b - 1u])) --b;
-    keel::String s(alloc);
-    s.reserve(b - a + 1u);
-    for (keel::usize i = a; i < b; ++i) {
-        const keel::u8 ch = keel::as<keel::u8>(raw[i]);
-        if (keel::is_ascii_alnum(ch) || ch == '_')
-            s.push_back(keel::as<char>(ch));
-        else
-            s.push_back('_');
-    }
-    if (s.empty() || !keel::is_ascii_alpha(s[0])) {
-        keel::String prefixed(alloc);
-        prefixed.reserve(s.size() + 1u);
-        prefixed.push_back('x');
-        prefixed.append(s.as_ref());
-        return prefixed;
-    }
-    return s;
-}
-
 inline FsContext::ResolvedPath resolveWithCtx(PluginContext *ctx, keel::StringRef userPath)
 {
     if (ctx)
         return ctx->resolvePath(userPath);
     return FsContext::defaultNative().resolvePath(userPath);
+}
+
+inline Value resolveReadPathVal(PluginContext *ctx, const Value &fnameVal, keel::Allocator *mr)
+{
+    if (!ctx || !fnameVal.isText())
+        return fnameVal;
+    const keel::String fname = fnameVal.toString();
+    try {
+        if (const FsContext *fsc = ctx->fsContextPtr()) {
+            auto direct = fsc->resolvePath(fname.as_ref());
+            if (direct.fs && direct.fs->exists(direct.path.as_ref()))
+                return fnameVal;
+        }
+        auto rp = ctx->resolvePath(fname.as_ref());
+        if (rp.fs && rp.fs->exists(rp.path.as_ref()))
+            return Value::fromString(rp.path.as_ref(), mr);
+    } catch (...) {
+    }
+    return fnameVal;
 }
 
 // ── File I/O adapters for sys::entry* ─────────────────────────────────────────
@@ -150,7 +145,7 @@ Value io_genpath(const Value &dir, PluginContext *ctx, keel::Allocator *mr);
 Value io_pwd(PluginContext *ctx, keel::Allocator *mr);
 void io_cd(const Value &dir, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 void io_mkdir(const Value &first, const Value &second, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
-void io_rmdir(const Value &dir, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
+void io_rmdir(const Value &dir, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 void io_dir(const Value &target, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 void io_ls(const Value &target, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 Value io_isfile(const Value &path, PluginContext *ctx, keel::Allocator *mr);
@@ -162,7 +157,6 @@ void io_disp(const Value &v, PluginContext *ctx, keel::Allocator *mr);
 void io_display(const Value &v, const Value &name, PluginContext *ctx, keel::Allocator *mr);
 void io_fscanf(const Value &fid, const Value &fmt, const Value &sz, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 void io_textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
-void io_sscanf(const Value &str, const Value &fmt, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 
 // ── Web / Archive adapters for sys::entry* ────────────────────────────────────
 Value io_weboptions(keel::ArrayRef<Value> opts, keel::Allocator *mr);
@@ -174,34 +168,13 @@ void io_gzip(const Value &files, const Value &outfolder, PluginContext *ctx, kee
 void io_gunzip(const Value &files, const Value &outfolder, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 
 // ── Table I/O adapters for sys::entry* ────────────────────────────────────────
-struct GridCell {
-    bool present = false;
-    bool isStr = false;
-    keel::String text;
-};
-
-keel::Array<keel::Array<GridCell>> parseXlsBiff8Grid(
-    keel::StringRef bytes, keel::StringRef sheetSpec, keel::i32 sheetNumSpec);
-
-void io_makeValidNameMulti(const Value &in, keel::ArrayRef<Value> opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 Value io_detectImportOptions(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 Value io_setvaropts(const Value &optsIn, keel::ArrayRef<Value> opts, keel::Allocator *mr);
 Value io_readtable(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 void io_writetable(const Value &tbl, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 void io_xlsread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 
-// ── High-level HDF5 adapters for sys::entry* ──────────────────────────────────
-Value io_h5info(const Value &filename, const Value &location, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-void io_h5disp(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-void io_h5create(const Value &filename, const Value &dset, const Value &sz, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-Value io_h5read(const Value &filename, const Value &dset, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-void io_h5write(const Value &filename, const Value &dset, const Value &data, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-Value io_h5readatt(const Value &filename, const Value &location, const Value &attname, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-void io_h5writeatt(const Value &filename, const Value &location, const Value &attname, const Value &attval, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-
-// ── Sub-registrars for CallContext / Class / Low-level HDF5 ───────────────────
+// ── Sub-registrars for CallContext / Runtime I/O ──────────────────────────────
 void registerRuntimeIo(PluginContext &ctx);     // fprintf, save, load
-void registerJavaSecurity(PluginContext &ctx);  // java.security.MessageDigest
-void registerHdf5LowLevel(PluginContext &ctx);  // H5ML.id + H5* low-level
 
 } // namespace numkit::io::detail
