@@ -16,6 +16,10 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 
+namespace keel::matfile {
+struct MatArray;
+}
+
 namespace numkit::io::detail {
 
 inline const FsContext &effectiveFs(const FsContext *fs)
@@ -179,5 +183,8 @@ void registerRuntimeIo(PluginContext &ctx);     // fprintf, save, load
 bool inspectMatFile(const FsContext::ResolvedPath &rp,
                     keel::Array<sys::MatVarInfo> &outVars,
                     keel::Allocator *mr);
+keel::matfile::MatArray sparseToMatArray(const Value &v, keel::Allocator *alloc);
+Value matArrayToSparseValue(const keel::matfile::MatArray &arr, keel::usize nrows,
+                             keel::usize ncols, keel::Allocator *mr);
 
 } // namespace numkit::io::detail

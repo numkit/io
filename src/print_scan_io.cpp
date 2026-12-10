@@ -404,18 +404,23 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
             }
             return pos > before;
         }
-        while (pos < input.size() && isWs(input[pos])) ++pos;
-        if (atComment()) {
-            while (pos < input.size() && !isEol(input[pos])) ++pos;
-        }
-        if (pos >= input.size()) return false;
-
-        const char c = input[pos];
-        if (isEol(c)) {
-            while (pos < input.size() && isEol(input[pos])) ++pos;
+        for (;;) {
             while (pos < input.size() && isWs(input[pos])) ++pos;
-            return true;
+            if (atComment()) {
+                while (pos < input.size() && !isEol(input[pos])) ++pos;
+            }
+            if (pos >= input.size()) return false;
+
+            const char c = input[pos];
+            if (isEol(c)) {
+                while (pos < input.size() && isEol(input[pos])) ++pos;
+                while (pos < input.size() && isWs(input[pos])) ++pos;
+                if (atComment()) continue;
+                return true;
+            }
+            break;
         }
+        const char c = input[pos];
         if (!isExplicitDelim(c)) return false;
 
         ++pos;
@@ -578,11 +583,22 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
             result.cellAt(slot++) = keel::move(inner);
         } else {
             const keel::usize k = numCols[i].size();
-            Value col = (k == 0u)
-                            ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
-                            : Value::matrix(k, 1u, ValueType::DOUBLE, mr);
-            if (k > 0u)
+            const char sp = convs[i].spec;
+            const bool isI32 = (sp == 'd' || sp == 'i');
+            const bool isU32 = (sp == 'u' || sp == 'x' || sp == 'X' || sp == 'o');
+            const ValueType vt = isI32 ? ValueType::INT32 : (isU32 ? ValueType::UINT32 : ValueType::DOUBLE);
+            Value col = Value::matrix(k, (k == 0u && vt == ValueType::DOUBLE) ? 0u : 1u, vt, mr);
+            if (isI32) {
+                keel::i32 *dst = col.int32DataMut();
+                for (keel::usize j = 0u; j < k; ++j)
+                    dst[j] = keel::is_nan(numCols[i][j]) ? keel::i32{0} : keel::round_sat<keel::i32>(numCols[i][j]);
+            } else if (isU32) {
+                keel::u32 *dst = col.uint32DataMut();
+                for (keel::usize j = 0u; j < k; ++j)
+                    dst[j] = keel::is_nan(numCols[i][j]) ? keel::u32{0} : keel::round_sat<keel::u32>(numCols[i][j]);
+            } else if (k > 0u) {
                 keel::copy_n(numCols[i].data(), k, col.doubleDataMut());
+            }
             result.cellAt(slot++) = keel::move(col);
         }
     }

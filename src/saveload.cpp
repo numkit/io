@@ -27,7 +27,9 @@ struct SaveMatFlags {
 
 void saveAsciiCtx(PluginContext *ctx, Environment *env,
                   keel::StringRef filename,
-                  keel::ArrayRef<keel::String> varnames);
+                  keel::ArrayRef<keel::String> varnames,
+                  bool asciiDouble = true,
+                  bool asciiTabs = false);
 
 void loadAsciiCtx(PluginContext *ctx, Environment *env,
                   keel::StringRef filename,
@@ -82,6 +84,8 @@ void saveImpl(PluginContext *ctx, Environment *env, keel::ArrayRef<Value> args)
 
     enum class Mode { Auto, Ascii, Mat };
     Mode mode = Mode::Auto;
+    bool asciiDouble = true;
+    bool asciiTabs = false;
     SaveMatFlags matFlags{};
     matFlags.matVersion = 5;
 
@@ -93,6 +97,8 @@ void saveImpl(PluginContext *ctx, Environment *env, keel::ArrayRef<Value> args)
         if (!extractScalarTextArg(args[i], s))
             continue;
         if (s == "-ascii") { mode = Mode::Ascii; continue; }
+        if (s == "-double") { mode = Mode::Ascii; asciiDouble = true; continue; }
+        if (s == "-tabs") { mode = Mode::Ascii; asciiTabs = true; continue; }
         if (s == "-mat") { mode = Mode::Mat; continue; }
         if (s == "-v4") { mode = Mode::Mat; matFlags.matVersion = 4; matFlags.explicitVersion = true; continue; }
         if (s == "-v6") { mode = Mode::Mat; matFlags.matVersion = 6; matFlags.explicitVersion = true; continue; }
@@ -129,7 +135,7 @@ void saveImpl(PluginContext *ctx, Environment *env, keel::ArrayRef<Value> args)
     if (mode == Mode::Mat) {
         saveMatCtx(ctx, env, filename.as_ref(), varnames.as_ref(), matFlags);
     } else {
-        saveAsciiCtx(ctx, env, filename.as_ref(), varnames.as_ref());
+        saveAsciiCtx(ctx, env, filename.as_ref(), varnames.as_ref(), asciiDouble, asciiTabs);
     }
 }
 

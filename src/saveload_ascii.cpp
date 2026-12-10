@@ -21,15 +21,17 @@ namespace numkit::io::detail {
 
 void saveAsciiCtx(PluginContext *ctx, Environment *env,
                   keel::StringRef filename,
-                  keel::ArrayRef<keel::String> varnames)
+                  keel::ArrayRef<keel::String> varnames,
+                  bool asciiDouble,
+                  bool asciiTabs)
 {
     if (varnames.empty())
         throw Error("save: at least one variable name is required");
 
     keel::ArenaTemp scratch = keel::get_scratch(ctx ? ctx->allocator() : nullptr);
     keel::csv::MatrixWriteOptions wopts;
-    wopts.delimiter = " ";
-    wopts.precision = 17;
+    wopts.delimiter = asciiTabs ? "\t" : " ";
+    wopts.precision = asciiDouble ? 17 : 8;
     wopts.layout = keel::csv::Layout::ColMajor;
 
     keel::String out;

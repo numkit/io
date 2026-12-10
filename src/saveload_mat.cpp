@@ -25,41 +25,23 @@ namespace numkit::io {
 
 namespace {
 
-Value createMatrix(const Dims &dims, ValueType vt, keel::Allocator *mr)
-{
-    if (dims.ndims() <= 2) {
-        return Value::matrix(dims.rows(), dims.cols(), vt, mr);
-    } else if (dims.ndims() == 3) {
-        return Value::matrix3d(dims.dim(0), dims.dim(1), dims.dim(2), vt, mr);
-    } else {
-        keel::usize d[Dims::kMaxRank];
-        for (keel::i32 i = 0; i < dims.ndims(); ++i) d[i] = dims.dim(i);
-        return Value::matrixND(d, dims.ndims(), vt, mr);
-    }
-}
+Value createMatrix(const Dims &dims, ValueType vt, keel::Allocator *mr) { return Value::forDims(dims, vt, mr); }
 
 Value createComplexMatrix(const Dims &dims, keel::Allocator *mr)
 {
-    if (dims.ndims() <= 2) {
-        return Value::complexMatrix(dims.rows(), dims.cols(), mr);
-    } else {
-        Value v = createMatrix(dims, ValueType::DOUBLE, mr);
-        v.promoteToComplex(mr);
-        return v;
-    }
+    if (dims.ndims() <= 2) return Value::complexMatrix(dims.rows(), dims.cols(), mr);
+    Value v = Value::forDims(dims, ValueType::DOUBLE, mr);
+    v.promoteToComplex(mr);
+    return v;
 }
 
 Value createCell(const Dims &dims, keel::Allocator *mr)
 {
-    if (dims.ndims() <= 2) {
-        return Value::cell(dims.rows(), dims.cols(), mr);
-    } else if (dims.ndims() == 3) {
-        return Value::cell3D(dims.dim(0), dims.dim(1), dims.dim(2), mr);
-    } else {
-        keel::usize d[Dims::kMaxRank];
-        for (keel::i32 i = 0; i < dims.ndims(); ++i) d[i] = dims.dim(i);
-        return Value::cellND(d, dims.ndims(), mr);
-    }
+    if (dims.ndims() <= 2) return Value::cell(dims.rows(), dims.cols(), mr);
+    if (dims.ndims() == 3) return Value::cell3D(dims.dim(0), dims.dim(1), dims.dim(2), mr);
+    keel::usize d[Dims::kMaxRank];
+    for (keel::i32 i = 0; i < dims.ndims(); ++i) d[i] = dims.dim(i);
+    return Value::cellND(d, dims.ndims(), mr);
 }
 
 keel::matfile::MatClass valueTypeToMatClass(ValueType vt) noexcept
@@ -99,21 +81,31 @@ ValueType matClassToValueType(keel::matfile::MatClass kind) noexcept
 
 keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
 {
+    if (v.isSparse())
+        return detail::sparseToMatArray(v, alloc);
     if (v.type() == ValueType::STRING) {
-        if (v.numel() <= 1u) {
-            return keel::matfile::MatArray::from_string(
-                v.numel() == 1u ? v.stringElem(0u).as_ref() : keel::StringRef(""), alloc);
-        }
         const Dims &d = v.dims();
         keel::usize dimsBuf[Dims::kMaxRank];
         const keel::i32 nd = d.ndims();
         for (keel::i32 i = 0; i < nd; ++i) dimsBuf[i] = d.dim(i);
-        keel::matfile::MatArray cell = keel::matfile::MatArray::make_cell(
-            keel::ArrayRef<keel::usize>(dimsBuf, keel::as<keel::usize>(nd)), alloc);
+        const keel::ArrayRef<keel::usize> dRef(dimsBuf, keel::as<keel::usize>(nd));
+        const keel::usize objDims[2] = {1u, 1u};
+        const keel::StringRef fnames[2] = {"chars", "missing"};
+        keel::matfile::MatArray obj = keel::matfile::MatArray::make_object(
+            "numkit_string", keel::ArrayRef<keel::usize>(objDims, 2u),
+            keel::ArrayRef<keel::StringRef>(fnames, 2u), alloc);
+        keel::matfile::MatArray chars = keel::matfile::MatArray::make_cell(dRef, alloc);
+        keel::matfile::MatArray miss = keel::matfile::MatArray::make_dense(
+            keel::matfile::MatClass::Logical, dRef, false, alloc);
         for (keel::usize i = 0u; i < v.numel(); ++i) {
-            *cell.cell_mut(i) = keel::matfile::MatArray::from_string(v.stringElem(i).as_ref(), alloc);
+            const bool m = v.stringIsMissing(i);
+            miss.data[i] = m ? keel::u8{1u} : keel::u8{0u};
+            *chars.cell_mut(i) = keel::matfile::MatArray::from_string(
+                m ? keel::StringRef("") : v.stringElemRef(i), alloc);
         }
-        return cell;
+        *obj.field_mut(0u, 0u) = keel::move(chars);
+        *obj.field_mut(0u, 1u) = keel::move(miss);
+        return obj;
     }
 
     if (v.isFuncHandle()) {
@@ -301,6 +293,25 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
     if (arr.kind == keel::matfile::MatClass::Object) {
         auto *res = mr ? mr : keel::default_allocator();
         const keel::String className = keel::String::from(arr.object_class_name(), res);
+        if (className == "numkit_string") {
+            const auto charsOpt = arr.field("chars", 0u);
+            const auto missOpt = arr.field("missing", 0u);
+            if (charsOpt) {
+                const auto &cArr = *charsOpt;
+                const keel::i32 cNd = cArr.rank() < 2u ? 2 : keel::as<keel::i32>(cArr.rank());
+                keel::usize cd[Dims::kMaxRank];
+                for (keel::i32 i = 0; i < cNd; ++i)
+                    cd[i] = (keel::as<keel::usize>(i) < cArr.rank()) ? cArr.dims[keel::as<keel::usize>(i)] : keel::usize{1u};
+                Value out = Value::stringArrayND(cd, cNd, mr);
+                for (keel::usize i = 0u; i < out.numel(); ++i) {
+                    if (missOpt && i < missOpt->data.size() && missOpt->data[i] != 0u)
+                        out.stringSetMissing(i);
+                    else if (auto ce = cArr.cell(i))
+                        out.stringElemSet(i, matArrayToValue(*ce, mr).asStringRef());
+                }
+                return out;
+            }
+        }
         const auto fnames = arr.field_names();
         if (numElems == 0u) {
             return Value::objectArray(className, shape, keel::Array<keel::Arc<ObjectState>>(res), false, mr);
@@ -328,62 +339,8 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
         return Value::objectArray(className, shape, keel::move(states), false, mr);
     }
 
-    if (arr.kind == keel::matfile::MatClass::Sparse) {
-        const keel::usize nrows = shape.rows();
-        const keel::usize ncols = shape.cols();
-        if (!arr.composite || arr.composite->sparse_jc.size() < ncols + 1u) {
-            return createMatrix(shape, ValueType::DOUBLE, mr);
-        }
-        const auto &ir = arr.composite->sparse_ir;
-        const auto &jc = arr.composite->sparse_jc;
-        const keel::usize nnz = keel::as<keel::usize>(jc[ncols]);
-        const bool isLogicalSparse = (nnz > 0u && arr.data.size() == nnz && !arr.is_complex);
-
-        if (isLogicalSparse) {
-            Value result = createMatrix(shape, ValueType::LOGICAL, mr);
-            keel::u8 *dst = result.logicalDataMut();
-            for (keel::usize col = 0u; col < ncols; ++col) {
-                for (keel::u32 k = jc[col]; k < jc[col + 1u] && keel::as<keel::usize>(k) < ir.size(); ++k) {
-                    const keel::usize row = keel::as<keel::usize>(ir[keel::as<keel::usize>(k)]);
-                    if (row < nrows) dst[col * nrows + row] = (arr.data[keel::as<keel::usize>(k)] != 0u) ? 1u : 0u;
-                }
-            }
-            return result;
-        }
-
-        if (arr.is_complex) {
-            Value result = createComplexMatrix(shape, mr);
-            keel::c64 *dst = result.complexDataMut();
-            const auto *rePtr = reinterpret_cast<const keel::f64 *>(arr.data.data());
-            const auto *imPtr = reinterpret_cast<const keel::f64 *>(arr.imag_data.data());
-            const keel::usize reCnt = arr.data.size() / sizeof(keel::f64);
-            const keel::usize imCnt = arr.imag_data.size() / sizeof(keel::f64);
-            for (keel::usize col = 0u; col < ncols; ++col) {
-                for (keel::u32 k = jc[col]; k < jc[col + 1u] && keel::as<keel::usize>(k) < ir.size(); ++k) {
-                    const keel::usize ki = keel::as<keel::usize>(k);
-                    const keel::usize row = keel::as<keel::usize>(ir[ki]);
-                    if (row < nrows) {
-                        dst[col * nrows + row] = keel::c64((ki < reCnt) ? rePtr[ki] : 0.0,
-                                                           (ki < imCnt) ? imPtr[ki] : 0.0);
-                    }
-                }
-            }
-            return result;
-        }
-
-        Value result = createMatrix(shape, ValueType::DOUBLE, mr);
-        keel::f64 *dst = result.doubleDataMut();
-        const auto *rePtr = reinterpret_cast<const keel::f64 *>(arr.data.data());
-        const keel::usize reCnt = arr.data.size() / sizeof(keel::f64);
-        for (keel::usize col = 0u; col < ncols; ++col) {
-            for (keel::u32 k = jc[col]; k < jc[col + 1u] && keel::as<keel::usize>(k) < ir.size(); ++k) {
-                const keel::usize ki = keel::as<keel::usize>(k);
-                const keel::usize row = keel::as<keel::usize>(ir[ki]);
-                if (row < nrows && ki < reCnt) dst[col * nrows + row] = rePtr[ki];
-            }
-        }
-        return result;
-    }
+    if (arr.kind == keel::matfile::MatClass::Sparse)
+        return detail::matArrayToSparseValue(arr, shape.rows(), shape.cols(), mr);
 
     if (arr.kind == keel::matfile::MatClass::Char) {
         const auto u16s = arr.as_utf16();

@@ -160,6 +160,7 @@ add_library(numkit_io STATIC
     src/saveload.cpp
     src/saveload_ascii.cpp
     src/saveload_mat.cpp
+    src/saveload_mat_sparse.cpp
     src/mat_inspect.cpp
     src/table_io.cpp
     src/module.cpp

@@ -297,7 +297,7 @@ Value ftell(const Value &fid, FsContext *fs, keel::Allocator *mr)
     auto *f = fsc.findFile(id);
     if (!f)
         return Value::scalar(-1.0, mr);
-    const keel::usize pos = f->forWrite ? f->buffer.size() : f->cursor;
+    const keel::usize pos = f->appendOnly ? f->buffer.size() : f->cursor;
     return Value::scalar(keel::as<keel::f64>(pos), mr);
 }
 
@@ -309,7 +309,7 @@ Value fseek(const Value &fid, const Value &offset, const Value &origin, FsContex
 
     const keel::i32 id = keel::as<keel::i32>(fid.toScalar());
     auto *f = fsc.findFile(id);
-    if (!f || !f->forRead)
+    if (!f || (!f->forRead && !f->forWrite))
         return Value::scalar(-1.0, mr);
 
     const keel::i64 off = keel::as<keel::i64>(offset.toScalar());
@@ -353,7 +353,7 @@ void frewind(const Value &fid, FsContext *fs, keel::Allocator *)
         throw Error("frewind: file identifier required");
     const keel::i32 id = keel::as<keel::i32>(fid.toScalar());
     auto *f = fsc.findFile(id);
-    if (!f || !f->forRead)
+    if (!f || (!f->forRead && !f->forWrite))
         throw Error("frewind: invalid file identifier");
     f->cursor = 0u;
 }
