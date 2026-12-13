@@ -486,10 +486,10 @@ void fread(const Value &fid, keel::ArrayRef<Value> opts, FsContext *fs,
             const bool handled = out.visitRealNumericMut([&]<class T>(keel::MutArrayRef<T> dst) {
                 fillTyped(dst.data(), [kind](keel::u64 u, keel::i64 s, keel::f64 d) -> T {
                     if constexpr (keel::IsSame<T, keel::f64>) {
-                        (void)u; (void)s;
+                        keel::unused(u); keel::unused(s);
                         return d;
                     } else if constexpr (keel::IsSame<T, keel::f32>) {
-                        (void)u; (void)s;
+                        keel::unused(u); keel::unused(s);
                         return keel::as<keel::f32>(d);
                     } else if constexpr (keel::IsSame<T, keel::u64>) {
                         return (kind == 0) ? u : ((kind == 1) ? (s < 0 ? keel::u64{0} : keel::as<keel::u64>(s))
@@ -500,7 +500,7 @@ void fread(const Value &fid, keel::ArrayRef<Value> opts, FsContext *fs,
                                                                      : keel::as<keel::i64>(u))
                                                               : keel::round_sat<keel::i64>(d));
                     } else {
-                        (void)u; (void)s;
+                        keel::unused(u); keel::unused(s);
                         return keel::round_sat<T>(d);
                     }
                 });

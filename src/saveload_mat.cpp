@@ -137,7 +137,7 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
             if (const auto *st = v.objectStateConst()) {
                 fnames.reserve(st->props.size());
                 for (auto [key, val] : st->props) {
-                    (void)val;
+                    keel::unused(val);
                     fnames.push_back(key.clone(alloc));
                 }
                 keel::sort(fnames);
@@ -366,7 +366,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
             Value result = createMatrix(shape, ValueType::COMPLEX_SINGLE, mr);
             if (numElems > 0u) {
                 if (arr.as_f32().size() >= numElems) {
-                    (void)arr.to_c32_into(keel::MutArrayRef<keel::c32>(result.complexSingleDataMut(), numElems));
+                    keel::discard(arr.to_c32_into(keel::MutArrayRef<keel::c32>(result.complexSingleDataMut(), numElems)));
                 } else {
                     const keel::ArrayRef<keel::f32> re = arr.as_f32();
                     const keel::ArrayRef<keel::f32> im = arr.imag_f32();

@@ -161,7 +161,7 @@ void addPathToZip(VirtualFS &fs,
             keel::String dirEntry = keel::String::from(archiveRelPath);
             if (!dirEntry.empty() && dirEntry[dirEntry.size() - 1u] != '/') dirEntry.push_back('/');
             if (!dirEntry.empty()) {
-                (void)zw.add_directory(dirEntry.as_ref());
+                keel::discard(zw.add_directory(dirEntry.as_ref()));
                 addedEntries.push_back(keel::move(dirEntry));
             }
             return;
