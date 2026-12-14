@@ -152,7 +152,9 @@ endif()
 add_library(numkit_io STATIC
     src/fileio.cpp
     src/print_scan_io.cpp
+    src/textscan.cpp
     src/csv_text.cpp
+    src/text_files.cpp
     src/paths_fs.cpp
     src/json.cpp
     src/web.cpp

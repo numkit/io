@@ -84,11 +84,15 @@ void encodeValue(const Value &v, keel::json::Writer &w, bool convertInfAndNaN)
         }
         auto emitScalar = [&](keel::f64 d) {
             if (!keel::is_finite(d)) {
-                if (!convertInfAndNaN) {
-                    throw Error("jsonencode: Inf and NaN cannot be encoded when ConvertInfAndNaN is false",
-                                0, 0, "jsonencode", "", "nk:jsonencode:nonFinite");
+                if (convertInfAndNaN) {
+                    w.null_value();
+                } else if (keel::is_nan(d)) {
+                    w.raw_json("NaN");
+                } else if (d > 0.0) {
+                    w.raw_json("Infinity");
+                } else {
+                    w.raw_json("-Infinity");
                 }
-                w.null_value();
                 return;
             }
             w.double_value(d);
@@ -146,6 +150,29 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
         const keel::json::ArrayView arr = view.array_or_empty();
         if (arr.empty())
             return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+
+        bool anyNum = false;
+        bool allNumOrNull = true;
+        for (const keel::json::ValueView el : arr) {
+            const auto k = el.kind();
+            if (k == keel::json::Kind::Int || k == keel::json::Kind::Uint || k == keel::json::Kind::Double) {
+                anyNum = true;
+            } else if (k != keel::json::Kind::Null) {
+                allNumOrNull = false;
+                break;
+            }
+        }
+        if (anyNum && allNumOrNull) {
+            Value v = Value::matrix(arr.size(), 1u, ValueType::DOUBLE, mr);
+            keel::f64 *dst = v.doubleDataMut();
+            keel::usize idx = 0u;
+            for (const keel::json::ValueView el : arr) {
+                dst[idx++] = (el.kind() == keel::json::Kind::Null)
+                    ? keel::Limits<keel::f64>::quiet_nan()
+                    : el.f64_or(0.0);
+            }
+            return v;
+        }
 
         keel::Array<Value> elems(mr);
         elems.reserve(arr.size());
@@ -238,6 +265,9 @@ Value jsonencode(const Value &v, keel::ArrayRef<Value> opts, keel::Allocator *mr
                 prettyPrint = val.isLogical() ? val.toBool() : (val.toScalar() != 0.0);
             } else if (k.equals_ignore_ascii_case("ConvertInfAndNaN")) {
                 convertInfAndNaN = val.isLogical() ? val.toBool() : (val.toScalar() != 0.0);
+            } else {
+                throw Error(keel::format("jsonencode: unrecognized parameter '{}'", k),
+                            0, 0, "jsonencode", "", "nk:jsonencode:badParamName");
             }
         },
         "nk:jsonencode:badParamName");

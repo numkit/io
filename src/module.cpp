@@ -15,7 +15,7 @@ using TextreadFn = void (*)(const Value &, const Value &, keel::ArrayRef<Value>,
                             keel::MutArrayRef<Value>, keel::Allocator *);
 
 constexpr BuiltinEntry kFileIoEntries[] = {
-    sys::entry<"fopen", &detail::io_fopen, 1u, 2u>(),
+    sys::entry<"fopen", &detail::io_fopen, 1u, 4u>(),
     sys::entry<"fclose", &detail::io_fclose>(),
     sys::entry<"fgetl", &detail::io_fgetl>(),
     sys::entry<"fgets", &detail::io_fgets, 1u>(),
@@ -33,11 +33,11 @@ constexpr BuiltinEntry kTextEntries[] = {
     sys::entry<"csvwrite", &detail::io_csvwrite, 2u>(),
     sys::entry<"dlmread", &detail::io_dlmread, 1u>(),
     sys::entry<"dlmwrite", &detail::io_dlmwrite, 2u>(),
-    sys::entry<"fileread", &detail::io_fileread>(),
-    sys::entry<"readlines", &detail::io_readlines>(),
-    sys::entry<"writelines", &detail::io_writelines>(),
-    sys::entry<"readmatrix", &detail::io_readmatrix>(),
-    sys::entry<"writematrix", &detail::io_writematrix>(),
+    sys::entry<"fileread", &detail::io_fileread, 1u>(),
+    sys::entry<"readlines", &detail::io_readlines, 1u>(),
+    sys::entry<"writelines", &detail::io_writelines, 2u>(),
+    sys::entry<"readmatrix", &detail::io_readmatrix, 1u>(),
+    sys::entry<"writematrix", &detail::io_writematrix, 2u>(),
     sys::entry<"type", &detail::io_type>(),
 };
 
@@ -66,7 +66,7 @@ constexpr BuiltinEntry kPrintScanEntries[] = {
     sys::entry<"disp", &detail::io_disp>(),
     sys::entry<"display", &detail::io_display, 1u>(),
     sys::entry<"fscanf", &detail::io_fscanf, 2u, 2u>(),
-    sys::entry<"textscan", &detail::io_textscan, 2u, 1u>(),
+    sys::entry<"textscan", &detail::io_textscan, 2u, 2u>(),
     sys::entry<"textread", static_cast<TextreadFn>(&textread), 1u, 64u>(),
 };
 

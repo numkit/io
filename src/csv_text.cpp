@@ -27,58 +27,7 @@
 
 namespace numkit::io {
 
-namespace {
-
-keel::String resolveCsvPath(keel::StringRef rawPath)
-{
-    keel::String path = keel::String::from(rawPath);
-    const keel::usize slash = detail::lastSepPos(path.as_ref());
-    const keel::usize fromIdx = (slash == keel::kInvalidIndex) ? 0u : slash + 1u;
-    if (path.find('.', fromIdx) == keel::kInvalidIndex)
-        path.append(".csv");
-    return path;
-}
-
-Value denseMatrixToValue(const keel::csv::DenseMatrix &mat, keel::Allocator *mr)
-{
-    if (mat.rows == 0u || mat.cols == 0u)
-        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
-    auto M = Value::matrix(mat.rows, mat.cols, ValueType::DOUBLE, mr);
-    keel::mem_copy(M.doubleDataMut(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
-    return M;
-}
-
-Value readMatrixValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
-                      const char *fnName, keel::Allocator *mr)
-{
-    auto res = keel::csv::read_matrix(content, opts, mr);
-    if (!res.is_ok()) {
-        throw Error(keel::format("{}: {}", fnName, res.error().message),
-                    0, 0, fnName, "", keel::format("nk:{}:readMatrixFailed", fnName));
-    }
-    return denseMatrixToValue(res.value(), mr);
-}
-
-keel::ArrayRef<keel::f64> extractMatrixDoubles(const Value &M, keel::ArenaTemp &scratch,
-                                               keel::Array<keel::f64> &buf,
-                                               keel::usize &rows, keel::usize &cols)
-{
-    rows = M.dims().rows();
-    cols = M.dims().cols();
-    if (M.isComplex()) {
-        buf.resize_uninit(rows * cols);
-        for (keel::usize c = 0u; c < cols; ++c) {
-            for (keel::usize r = 0u; r < rows; ++r) {
-                buf[c * rows + r] = M.isScalar() ? M.toComplex().real() : M.complexElem(r, c).real();
-            }
-        }
-        return buf.as_ref();
-    }
-    if (M.isNumeric() || M.isLogical())
-        return M.viewDouble(scratch);
-    buf.resize(rows * cols, 0.0);
-    return buf.as_ref();
-}
+namespace detail {
 
 keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const char *fnName)
 {
@@ -101,7 +50,7 @@ keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const
 }
 
 void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content,
-                   const char *fnName, bool appendMode = false)
+                   const char *fnName, bool appendMode)
 {
     FsContext::ResolvedPath resolved{};
     try {
@@ -127,32 +76,72 @@ void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRe
     }
 }
 
-Value charRow(keel::Allocator *mr, keel::StringRef s)
+Value readMatrixCsvValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
+                         const char *fnName, keel::Allocator *mr)
 {
-    auto v = Value::matrix(1u, s.size(), ValueType::CHAR, mr);
-    for (keel::usize i = 0u; i < s.size(); ++i)
-        v.charDataMut()[i] = s[i];
-    return v;
+    auto res = keel::csv::read_matrix(content, opts, mr);
+    if (!res.is_ok()) {
+        throw Error(keel::format("{}: {}", fnName, res.error().message),
+                    0, 0, fnName, "", keel::format("nk:{}:readMatrixFailed", fnName));
+    }
+    const auto &mat = res.value();
+    if (mat.rows == 0u || mat.cols == 0u)
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+    auto M = Value::matrix(mat.rows, mat.cols, ValueType::DOUBLE, mr);
+    keel::mem_copy(M.doubleDataMut(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
+    return M;
 }
 
-keel::Array<keel::StringRef> splitLines(keel::StringRef content, keel::Allocator *alloc = nullptr)
+} // namespace detail
+
+namespace {
+
+Value readMatrixValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
+                      const char *fnName, keel::Allocator *mr)
 {
-    keel::Array<keel::StringRef> out(alloc);
-    keel::usize pos = 0u;
-    while (pos <= content.size()) {
-        const keel::usize nl = content.find('\n', pos);
-        const keel::usize end = (nl == keel::kInvalidIndex) ? content.size() : nl;
-        keel::StringRef line = content.substr(pos, end - pos);
-        if (!line.empty() && line.back() == '\r')
-            line.remove_suffix(1u);
-        out.push_back(line);
-        if (nl == keel::kInvalidIndex)
-            break;
-        pos = nl + 1u;
+    return detail::readMatrixCsvValue(content, opts, fnName, mr);
+}
+
+keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const char *fnName)
+{
+    return detail::slurpFileLocal(fs, filename, fnName);
+}
+
+void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content,
+                   const char *fnName, bool appendMode = false)
+{
+    detail::spitFileLocal(fs, filename, content, fnName, appendMode);
+}
+
+keel::String resolveCsvPath(keel::StringRef rawPath)
+{
+    keel::String path = keel::String::from(rawPath);
+    const keel::usize slash = detail::lastSepPos(path.as_ref());
+    const keel::usize fromIdx = (slash == keel::kInvalidIndex) ? 0u : slash + 1u;
+    if (path.find('.', fromIdx) == keel::kInvalidIndex)
+        path.append(".csv");
+    return path;
+}
+
+keel::ArrayRef<keel::f64> extractMatrixDoubles(const Value &M, keel::ArenaTemp &scratch,
+                                               keel::Array<keel::f64> &buf,
+                                               keel::usize &rows, keel::usize &cols)
+{
+    rows = M.dims().rows();
+    cols = M.dims().cols();
+    if (M.isComplex()) {
+        buf.resize_uninit(rows * cols);
+        for (keel::usize c = 0u; c < cols; ++c) {
+            for (keel::usize r = 0u; r < rows; ++r) {
+                buf[c * rows + r] = M.isScalar() ? M.toComplex().real() : M.complexElem(r, c).real();
+            }
+        }
+        return buf.as_ref();
     }
-    if (!out.empty() && out.back().empty())
-        out.pop_back();
-    return out;
+    if (M.isNumeric() || M.isLogical())
+        return M.viewDouble(scratch);
+    buf.resize(rows * cols, 0.0);
+    return buf.as_ref();
 }
 
 keel::String normalizeDelimString(keel::StringRef raw, keel::Allocator *alloc)
@@ -482,75 +471,6 @@ void dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts,
     spitFileLocal(detail::effectiveFs(fs), fname.as_ref(), out.as_ref(), "dlmwrite", appendMode);
 }
 
-Value fileread(keel::StringRef filename, FsContext *fs, keel::Allocator *mr)
-{
-    const keel::String content = slurpFileLocal(detail::effectiveFs(fs), filename, "fileread");
-    return charRow(mr, content.as_ref());
-}
-
-Value readlines(keel::StringRef filename, FsContext *fs, keel::Allocator *mr)
-{
-    const keel::String content = slurpFileLocal(detail::effectiveFs(fs), filename, "readlines");
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto lines = splitLines(content.as_ref(), scratch.allocator());
-    auto out = Value::stringArray(lines.size(), 1u, mr);
-    for (keel::usize i = 0u; i < lines.size(); ++i)
-        out.stringElemSet(i, lines[i]);
-    return out;
-}
-
-void writelines(const Value &lines, keel::StringRef filename, FsContext *fs, keel::Allocator *mr)
-{
-    keel::String out(mr);
-    auto append = [&](keel::StringRef s) {
-        out.append(s);
-        out.append(keel::fs_line_ending());
-    };
-
-    if (lines.type() == ValueType::STRING && lines.numel() != 1u) {
-        const keel::usize n = lines.numel();
-        for (keel::usize i = 0u; i < n; ++i)
-            append(lines.stringElemRef(i));
-    } else if (lines.isText()) {
-        append(lines.asStringRef());
-    } else if (lines.isCell()) {
-        const keel::usize n = lines.numel();
-        for (keel::usize i = 0u; i < n; ++i) {
-            const Value &cell = lines.cellAt(i);
-            if (!cell.isText()) {
-                throw Error("writelines: each cell element must be a string",
-                            0, 0, "writelines", "", "nk:writelines:badCell");
-            }
-            append(cell.toString().as_ref());
-        }
-    } else {
-        throw Error("writelines: lines must be a string, string array, or cell of strings",
-                    0, 0, "writelines", "", "nk:writelines:badArg");
-    }
-    spitFileLocal(detail::effectiveFs(fs), filename, out.as_ref(), "writelines");
-}
-
-Value readmatrix(keel::StringRef filename, FsContext *fs, keel::Allocator *mr)
-{
-    const keel::String content = slurpFileLocal(detail::effectiveFs(fs), filename, "readmatrix");
-    return readmatrixFromString(content.as_ref(), mr);
-}
-
-void writematrix(const Value &m, keel::StringRef filename, FsContext *fs, keel::Allocator *mr)
-{
-    const keel::String content = writematrixToString(m, mr);
-    spitFileLocal(detail::effectiveFs(fs), filename, content.as_ref(), "writematrix");
-}
-
-void type(keel::StringRef filename, keel::FunctionRef<void(keel::StringRef)> out,
-          FsContext *fs, keel::Allocator *)
-{
-    const keel::String content = slurpFileLocal(detail::effectiveFs(fs), filename, "type");
-    out(content.as_ref());
-    if (content.empty() || content.back() != '\n')
-        out("\n");
-}
-
 namespace detail {
 
 Value io_csvread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr)
@@ -573,51 +493,6 @@ void io_dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> op
                  PluginContext *ctx, keel::Allocator *mr)
 {
     dlmwrite(filename, M, opts, ctxFsMut(ctx), mr);
-}
-
-Value io_fileread(const Value &filename, PluginContext *ctx, keel::Allocator *mr)
-{
-    const keel::String fname = requireTextArg(
-        filename, "fileread: requires a filename string", "fileread", "nk:fileread:nargin");
-    return fileread(fname.as_ref(), ctxFsMut(ctx), mr);
-}
-
-Value io_readlines(const Value &filename, PluginContext *ctx, keel::Allocator *mr)
-{
-    const keel::String fname = requireTextArg(
-        filename, "readlines: requires a filename string", "readlines", "nk:readlines:nargin");
-    return readlines(fname.as_ref(), ctxFsMut(ctx), mr);
-}
-
-void io_writelines(const Value &lines, const Value &filename, PluginContext *ctx, keel::Allocator *mr)
-{
-    const keel::String fname = requireTextArg(
-        filename, "writelines: filename must be a string", "writelines", "nk:writelines:badFilename");
-    writelines(lines, fname.as_ref(), ctxFsMut(ctx), mr);
-}
-
-Value io_readmatrix(const Value &filename, PluginContext *ctx, keel::Allocator *mr)
-{
-    const keel::String fname = requireTextArg(
-        filename, "readmatrix: requires a filename string", "readmatrix", "nk:readmatrix:nargin");
-    return readmatrix(fname.as_ref(), ctxFsMut(ctx), mr);
-}
-
-void io_writematrix(const Value &m, const Value &filename, PluginContext *ctx, keel::Allocator *mr)
-{
-    const keel::String fname = requireTextArg(
-        filename, "writematrix: filename must be a string", "writematrix", "nk:writematrix:badFilename");
-    writematrix(m, fname.as_ref(), ctxFsMut(ctx), mr);
-}
-
-void io_type(const Value &filename, PluginContext *ctx, keel::Allocator *mr)
-{
-    const keel::String fname = requireTextArg(
-        filename, "type: requires a filename string", "type", "nk:type:nargin");
-    auto sink = [ctx](keel::StringRef s) {
-        if (ctx) ctx->outputText(s);
-    };
-    type(fname.as_ref(), sink, ctxFsMut(ctx), mr);
 }
 
 } // namespace detail

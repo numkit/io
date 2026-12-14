@@ -279,7 +279,7 @@ NUMKIT_IO_API void textscan(const Value &src, const Value &fmt, keel::ArrayRef<V
 /// @param fs    Filesystem session.
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
 /// @return      Structured tuple `{C}`.
-template <keel::usize N> requires (N == 1u)
+template <keel::usize N> requires (N >= 1u && N <= 2u)
 [[nodiscard]] inline ValueOut<N> textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr) {
     Value buf[N]; textscan(src, fmt, opts, fs, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
@@ -385,12 +385,20 @@ NUMKIT_IO_API void csvwrite(const Value &filename, const Value &M, keel::ArrayRe
 /// @param mr        Memory resource (`nullptr` for process default).
 NUMKIT_IO_API void dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts = {}, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
-/// @brief Read an entire file into a CHAR row vector (`s = fileread(filename)`).
+/// @brief Read an entire file into a CHAR row vector (`s = fileread(filename[, 'Encoding', enc])`).
 /// @param filename  Path to file.
 /// @param fs        Filesystem session (`nullptr` uses native default).
 /// @param mr        Memory resource for output allocation (`nullptr` for process default).
-/// @return          `1 x N` CHAR vector.
+/// @return          `1 x N` CHAR vector (`0 x 0` when empty).
 [[nodiscard]] NUMKIT_IO_API Value fileread(keel::StringRef filename, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param filename  Path to file.
+/// @param opts      Optional Name-Value pairs (`'Encoding'`).
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+/// @return          `1 x N` CHAR vector (`0 x 0` when empty).
+[[nodiscard]] NUMKIT_IO_API Value fileread(keel::StringRef filename, keel::ArrayRef<Value> opts, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
 /// @brief Read a text file into an `N x 1` STRING column array (`L = readlines(filename)`).
 /// @param filename  Path to file.
@@ -399,12 +407,28 @@ NUMKIT_IO_API void dlmwrite(const Value &filename, const Value &M, keel::ArrayRe
 /// @return          STRING column array.
 [[nodiscard]] NUMKIT_IO_API Value readlines(keel::StringRef filename, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
+/// @overload
+/// @param filename  Path to file.
+/// @param opts      Name-Value options (`'EmptyLineRule'`, `'WhitespaceRule'`).
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+/// @return          STRING column array.
+[[nodiscard]] NUMKIT_IO_API Value readlines(keel::StringRef filename, keel::ArrayRef<Value> opts, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
 /// @brief Write text lines to a file (`writelines(lines, filename)`).
 /// @param lines     STRING array, CHAR vector, or CELL of text items.
 /// @param filename  Output path.
 /// @param fs        Filesystem session (`nullptr` uses native default).
 /// @param mr        Memory resource (`nullptr` for process default).
 NUMKIT_IO_API void writelines(const Value &lines, keel::StringRef filename, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param lines     STRING array, CHAR vector, or CELL of text items.
+/// @param filename  Output path.
+/// @param opts      Name-Value options (`'WriteMode'`, `'TrailingLineEndingRule'`).
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource (`nullptr` for process default).
+NUMKIT_IO_API void writelines(const Value &lines, keel::StringRef filename, keel::ArrayRef<Value> opts, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
 /// @brief Read a numeric matrix from a delimited text file (`M = readmatrix(filename)`).
 /// @param filename  Path to file.
@@ -413,12 +437,28 @@ NUMKIT_IO_API void writelines(const Value &lines, keel::StringRef filename, FsCo
 /// @return          DOUBLE matrix.
 [[nodiscard]] NUMKIT_IO_API Value readmatrix(keel::StringRef filename, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
+/// @overload
+/// @param filename  Path to file.
+/// @param opts      Name-Value options (`'NumHeaderLines'`, `'Delimiter'`, `'CommentStyle'`).
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource for output allocation (`nullptr` for process default).
+/// @return          DOUBLE matrix.
+[[nodiscard]] NUMKIT_IO_API Value readmatrix(keel::StringRef filename, keel::ArrayRef<Value> opts, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
 /// @brief Write a numeric matrix as CSV (`writematrix(M, filename)`).
 /// @param m         Numeric matrix to write.
 /// @param filename  Output path.
 /// @param fs        Filesystem session (`nullptr` uses native default).
 /// @param mr        Memory resource (`nullptr` for process default).
 NUMKIT_IO_API void writematrix(const Value &m, keel::StringRef filename, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param m         Numeric matrix to write.
+/// @param filename  Output path.
+/// @param opts      Name-Value options (`'Delimiter'`, `'WriteMode'`).
+/// @param fs        Filesystem session (`nullptr` uses native default).
+/// @param mr        Memory resource (`nullptr` for process default).
+NUMKIT_IO_API void writematrix(const Value &m, keel::StringRef filename, keel::ArrayRef<Value> opts, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
 /// @brief Stream file content to a caller-provided output sink (`type(filename)`).
 /// @param filename  Path to file.
@@ -505,6 +545,13 @@ template <keel::usize N> requires (N >= 1u && N <= 3u)
 /// @param mr  Memory resource for output allocation (`nullptr` for process default).
 /// @return    CHAR path.
 [[nodiscard]] NUMKIT_IO_API Value tempname(FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param dir  Parent folder path (`CHAR` or `STRING`).
+/// @param fs   Filesystem session (`nullptr` uses native default).
+/// @param mr   Memory resource for output allocation (`nullptr` for process default).
+/// @return     CHAR path under \p dir.
+[[nodiscard]] NUMKIT_IO_API Value tempname(const Value &dir, FsContext *fs = nullptr, keel::Allocator *mr = nullptr);
 
 /// @brief Generate a semicolon-separated recursive directory path string (`p = genpath(dir)`).
 /// @param dir  Root folder path.

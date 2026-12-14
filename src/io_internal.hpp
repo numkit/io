@@ -16,6 +16,9 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 
+namespace keel::csv {
+struct MatrixReadOptions;
+}
 namespace keel::matfile {
 struct MatArray;
 }
@@ -128,16 +131,23 @@ void io_frewind(const Value &fid, PluginContext *ctx, keel::Allocator *mr);
 void io_fread(const Value &fid, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr);
 Value io_fwrite(const Value &fid, const Value &data, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 
+// ── CSV, Text, and Matrix File Shared Helpers ─────────────────────────────────
+keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const char *fnName);
+void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content,
+                   const char *fnName, bool appendMode = false);
+Value readMatrixCsvValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
+                         const char *fnName, keel::Allocator *mr);
+
 // ── CSV / Text adapters for sys::entry* ───────────────────────────────────────
 Value io_csvread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 void io_csvwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 Value io_dlmread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 void io_dlmwrite(const Value &filename, const Value &M, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
-Value io_fileread(const Value &filename, PluginContext *ctx, keel::Allocator *mr);
-Value io_readlines(const Value &filename, PluginContext *ctx, keel::Allocator *mr);
-void io_writelines(const Value &lines, const Value &filename, PluginContext *ctx, keel::Allocator *mr);
-Value io_readmatrix(const Value &filename, PluginContext *ctx, keel::Allocator *mr);
-void io_writematrix(const Value &m, const Value &filename, PluginContext *ctx, keel::Allocator *mr);
+Value io_fileread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
+Value io_readlines(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
+void io_writelines(const Value &lines, const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
+Value io_readmatrix(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
+void io_writematrix(const Value &m, const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 void io_type(const Value &filename, PluginContext *ctx, keel::Allocator *mr);
 
 // ── Paths & FS adapters for sys::entry* ───────────────────────────────────────

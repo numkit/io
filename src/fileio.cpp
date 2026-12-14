@@ -157,42 +157,53 @@ void fopen(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs,
 {
     argcheck::checkNargin(1u + opts.size(), 1u, 4u, "fopen");
     FsContext &fsc = detail::requireMutFs(fs, "fopen");
+    auto emptyCharOrStr = [mr](keel::StringRef s) {
+        return s.empty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : Value::fromString(s, mr);
+    };
+    if (filename.isScalar()) {
+        const keel::i32 fid = keel::as<keel::i32>(filename.toScalar());
+        auto *f = fsc.findFile(fid);
+        if (!f) {
+            for (keel::usize i = 0u; i < outs.size(); ++i)
+                outs[i] = Value::matrix(0u, 0u, ValueType::CHAR, mr);
+            return;
+        }
+        if (!outs.empty()) outs[0] = emptyCharOrStr(f->path.as_ref());
+        if (outs.size() > 1u)
+            outs[1] = emptyCharOrStr(f->permission.empty() ? f->mode.as_ref() : f->permission.as_ref());
+        if (outs.size() > 2u)
+            outs[2] = emptyCharOrStr(f->machineFmt.empty() ? keel::StringRef("ieee-le") : f->machineFmt.as_ref());
+        if (outs.size() > 3u)
+            outs[3] = Value::fromString("UTF-8", mr);
+        return;
+    }
     if (!filename.isText())
         throw Error("fopen: filename must be a char array");
 
-    if (opts.empty() && filename.toString() == "all") {
-        auto ids = fsc.openFileIds();
-        if (!outs.empty()) {
-            if (ids.empty()) {
-                outs[0] = Value::matrix(1u, 0u, ValueType::DOUBLE, mr);
-            } else {
-                auto row = Value::matrix(1u, ids.size(), ValueType::DOUBLE, mr);
-                keel::f64 *d = row.doubleDataMut();
-                for (keel::usize i = 0u; i < ids.size(); ++i)
-                    d[i] = keel::as<keel::f64>(ids[i]);
-                outs[0] = keel::move(row);
-            }
-        }
-        return;
-    }
+    if (opts.empty() && filename.toString() == "all")
+        throw Error("fopen: 'all' option is not supported", 0, 0, "fopen", "", "nk:fopen:removedAll");
 
     const keel::String path = filename.toString();
     const keel::String mode = (!opts.empty() && opts[0].isText())
                                   ? opts[0].toString()
                                   : keel::String::from("r");
     bool be = false;
+    keel::String mfmt = keel::String::from("ieee-le");
     if (opts.size() >= 2u && opts[1].isText()) {
-        be = parseEndian(opts[1].toString().as_ref(), "fopen");
+        mfmt = opts[1].toString();
+        be = parseEndian(mfmt.as_ref(), "fopen");
     }
     const keel::i32 fid = fsc.openFile(path.as_ref(), mode.as_ref());
-    if (fid >= 0 && be) {
-        if (auto *f = fsc.findFile(fid))
-            f->mode.append(";be");
+    if (fid >= 0) {
+        if (auto *f = fsc.findFile(fid)) {
+            f->machineFmt = keel::move(mfmt);
+            if (be) f->mode.append(";be");
+        }
     }
     if (!outs.empty())
         outs[0] = Value::scalar(keel::as<keel::f64>(fid), mr);
     if (outs.size() > 1u)
-        outs[1] = Value::fromString(fid < 0 ? fsc.lastFopenError().as_ref() : keel::StringRef(""), mr);
+        outs[1] = emptyCharOrStr(fid < 0 ? fsc.lastFopenError().as_ref() : keel::StringRef(""));
 }
 
 Value fclose(const Value &fid, FsContext *fs, keel::Allocator *mr)
@@ -206,7 +217,9 @@ Value fclose(const Value &fid, FsContext *fs, keel::Allocator *mr)
         throw Error("fclose: argument must be a numeric fid or 'all'");
     const keel::i32 id = keel::as<keel::i32>(fid.toScalar());
     const bool ok = fsc.closeFile(id);
-    return Value::scalar(ok ? 0.0 : -1.0, mr);
+    if (!ok)
+        throw Error("fclose: invalid file identifier", 0, 0, "fclose", "", "nk:fclose:invalidFid");
+    return Value::scalar(0.0, mr);
 }
 
 Value fgetl(const Value &fid, FsContext *fs, keel::Allocator *mr)
@@ -283,7 +296,7 @@ void ferror(const Value &fid, const Value &opt, FsContext *fs,
         f->lastError.clear();
 
     if (!outs.empty())
-        outs[0] = Value::fromString(msg.as_ref(), mr);
+        outs[0] = msg.empty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : Value::fromString(msg.as_ref(), mr);
     if (outs.size() > 1u)
         outs[1] = Value::scalar(msg.empty() ? 0.0 : -1.0, mr);
 }
@@ -296,7 +309,7 @@ Value ftell(const Value &fid, FsContext *fs, keel::Allocator *mr)
     const keel::i32 id = keel::as<keel::i32>(fid.toScalar());
     auto *f = fsc.findFile(id);
     if (!f)
-        return Value::scalar(-1.0, mr);
+        throw Error("ftell: invalid file identifier", 0, 0, "ftell", "", "nk:ftell:invalidFid");
     const keel::usize pos = f->appendOnly ? f->buffer.size() : f->cursor;
     return Value::scalar(keel::as<keel::f64>(pos), mr);
 }
@@ -304,12 +317,13 @@ Value ftell(const Value &fid, FsContext *fs, keel::Allocator *mr)
 Value fseek(const Value &fid, const Value &offset, const Value &origin, FsContext *fs, keel::Allocator *mr)
 {
     FsContext &fsc = detail::requireMutFs(fs, "fseek");
-    if (!fid.isScalar() || !offset.isScalar())
-        return Value::scalar(-1.0, mr);
-
+    if (!fid.isScalar())
+        throw Error("fseek: invalid file identifier", 0, 0, "fseek", "", "nk:fseek:invalidFid");
     const keel::i32 id = keel::as<keel::i32>(fid.toScalar());
     auto *f = fsc.findFile(id);
     if (!f || (!f->forRead && !f->forWrite))
+        throw Error("fseek: invalid file identifier", 0, 0, "fseek", "", "nk:fseek:invalidFid");
+    if (!offset.isScalar())
         return Value::scalar(-1.0, mr);
 
     const keel::i64 off = keel::as<keel::i64>(offset.toScalar());
@@ -547,11 +561,22 @@ Value fwrite(const Value &fid, const Value &data, keel::ArrayRef<Value> opts,
     const keel::i32 kind = precOpt->first;
     const keel::usize bsize = precOpt->second;
 
+    keel::usize skip = 0u;
+    keel::usize mfmtIdx = 1u;
+    if (opts.size() >= 2u && !opts[1].isText()) {
+        if (!opts[1].isScalar())
+            throw Error("fwrite: skip must be a non-negative integer");
+        const keel::f64 sv = opts[1].toScalar();
+        if (sv < 0.0 || !keel::is_finite(sv))
+            throw Error("fwrite: skip must be a non-negative integer");
+        skip = keel::as<keel::usize>(sv);
+        mfmtIdx = 2u;
+    }
     bool be = (f->mode.find(";be") != keel::kInvalidIndex);
-    if (opts.size() >= 2u) {
-        if (!opts[1].isText())
+    if (opts.size() > mfmtIdx) {
+        if (!opts[mfmtIdx].isText())
             throw Error("fwrite: machine format must be a char array");
-        be = parseEndian(opts[1].toString().as_ref(), "fwrite");
+        be = parseEndian(opts[mfmtIdx].toString().as_ref(), "fwrite");
     }
 
     if (data.isObject() || data.isStruct() || data.isCell() || data.isFuncHandle())
@@ -588,12 +613,23 @@ Value fwrite(const Value &fid, const Value &data, keel::ArrayRef<Value> opts,
         dst += bsize;
     }
 
-    const keel::usize writePos = f->appendOnly ? f->buffer.size() : f->cursor;
-    if (writePos + bytes.size() > f->buffer.size())
-        f->buffer.resize(writePos + bytes.size());
-    if (!bytes.empty())
-        keel::mem_copy(f->buffer.data() + writePos, bytes.data(), bytes.size());
-    f->cursor = writePos + bytes.size();
+    keel::usize writePos = f->appendOnly ? f->buffer.size() : f->cursor;
+    if (skip == 0u) {
+        if (writePos + bytes.size() > f->buffer.size())
+            f->buffer.resize(writePos + bytes.size());
+        if (!bytes.empty())
+            keel::mem_copy(f->buffer.data() + writePos, bytes.data(), bytes.size());
+        f->cursor = writePos + bytes.size();
+    } else {
+        for (keel::usize i = 0u; i < numel; ++i) {
+            writePos += skip;
+            if (writePos + bsize > f->buffer.size())
+                f->buffer.resize(writePos + bsize);
+            keel::mem_copy(f->buffer.data() + writePos, bytes.data() + i * bsize, bsize);
+            writePos += bsize;
+        }
+        f->cursor = writePos;
+    }
     return Value::scalar(keel::as<keel::f64>(numel), mr);
 }
 
