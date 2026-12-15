@@ -37,7 +37,7 @@ Value createComplexMatrix(const Dims &dims, keel::Allocator *mr)
 {
     if (dims.ndims() <= 2) return numkit::createComplexMatrix(dims.rows(), dims.cols(), mr);
     Value v = Value::forDims(dims, ValueType::DOUBLE, mr);
-    promoteToComplex(v, mr);
+    coerce::promoteToComplex(v, mr);
     return v;
 }
 

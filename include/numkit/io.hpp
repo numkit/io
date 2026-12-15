@@ -11,6 +11,7 @@
 
 #include <numkit/sys/fs_context.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_out.hpp>
 
 #ifndef NUMKIT_IO_API
 #  if defined(_WIN32) || defined(__CYGWIN__)
