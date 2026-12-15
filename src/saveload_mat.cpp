@@ -20,6 +20,9 @@
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
+#include <numkit/value/coercions.hpp>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::io {
 
@@ -29,9 +32,9 @@ Value createMatrix(const Dims &dims, ValueType vt, keel::Allocator *mr) { return
 
 Value createComplexMatrix(const Dims &dims, keel::Allocator *mr)
 {
-    if (dims.ndims() <= 2) return Value::complexMatrix(dims.rows(), dims.cols(), mr);
+    if (dims.ndims() <= 2) return numkit::createComplexMatrix(dims.rows(), dims.cols(), mr);
     Value v = Value::forDims(dims, ValueType::DOUBLE, mr);
-    v.promoteToComplex(mr);
+    promoteToComplex(v, mr);
     return v;
 }
 
@@ -273,7 +276,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
             result = Value::structArray(shape.rows(), shape.cols(), mr);
         } else {
             result = Value::structArray(0u, 0u, mr);
-            result.resizeND(d, nd, mr);
+            resizeND(result, d, nd, mr);
         }
         const auto fnames = arr.field_names();
         for (keel::usize fi = 0u; fi < fnames.size(); ++fi) {

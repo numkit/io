@@ -23,7 +23,9 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/subscripts.hpp>
 #include <numkit/value/text_format.hpp>
+#include <numkit/value/subscripts.hpp>
 
 namespace numkit::io {
 
@@ -133,7 +135,7 @@ keel::ArrayRef<keel::f64> extractMatrixDoubles(const Value &M, keel::ArenaTemp &
         buf.resize_uninit(rows * cols);
         for (keel::usize c = 0u; c < cols; ++c) {
             for (keel::usize r = 0u; r < rows; ++r) {
-                buf[c * rows + r] = M.isScalar() ? M.toComplex().real() : M.complexElem(r, c).real();
+                buf[c * rows + r] = M.isScalar() ? M.toComplex().real() : complexElem(M, r, c).real();
             }
         }
         return buf.as_ref();
@@ -275,8 +277,8 @@ Value csvread(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs, 
         if (opts[2].numel() != 4u)
             throw Error("csvread: range argument must be [R1 C1 R2 C2]");
         ropts.has_range = true;
-        ropts.last_row = keel::as<keel::usize>(opts[2](2u));
-        ropts.last_col = keel::as<keel::usize>(opts[2](3u));
+        ropts.last_row = keel::as<keel::usize>(doubleElem(opts[2], 2u));
+        ropts.last_col = keel::as<keel::usize>(doubleElem(opts[2], 3u));
         if (ropts.last_row < ropts.skip_rows || ropts.last_col < ropts.skip_cols)
             throw Error("csvread: invalid range [R1 C1 R2 C2]");
     }

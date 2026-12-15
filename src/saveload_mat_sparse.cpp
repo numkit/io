@@ -61,7 +61,7 @@ keel::matfile::MatArray sparseToMatArray(const Value &v, keel::Allocator *alloc)
             keel::mem_copy(out.data.data() + k * sizeof(keel::f64), &re, sizeof(keel::f64));
         }
     }
-    const keel::usize nzmax = v.sparseNzmax();
+    const keel::usize nzmax = sparseNzmax(v);
     out.composite->sparse_nzmax = keel::max<keel::usize>(keel::max(nnz, nzmax), 1u);
     return out;
 }

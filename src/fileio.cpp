@@ -21,6 +21,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/text_format.hpp>
+#include <numkit/value/transform.hpp>
 
 namespace numkit::io {
 
@@ -497,7 +498,7 @@ void fread(const Value &fid, keel::ArrayRef<Value> opts, FsContext *fs,
                     dst[i] = conv(u, s, d);
                 }
             };
-            const bool handled = out.visitRealNumericMut([&]<class T>(keel::MutArrayRef<T> dst) {
+            const bool handled = visitRealNumericMut(out, [&]<class T>(keel::MutArrayRef<T> dst) {
                 fillTyped(dst.data(), [kind](keel::u64 u, keel::i64 s, keel::f64 d) -> T {
                     if constexpr (keel::IsSame<T, keel::f64>) {
                         keel::unused(u); keel::unused(s);
