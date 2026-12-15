@@ -447,14 +447,14 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
     Value rtOpts[1] = {opts};
     Value tbl = io::readtable(Value::fromString(csvPath.as_ref()), rtOpts, &ctx.fsContext());
     ASSERT_TRUE(tbl.isObject());
-    EXPECT_EQ(tbl.objectClassNameRef(), "table");
+    EXPECT_EQ(objects::classNameRef(tbl), "table");
 
     const keel::String outCsv = tmp.join("tbl_out.csv");
     Value wtCsv[1] = {Value::fromString(outCsv.as_ref())};
     io::writetable(tbl, wtCsv, &ctx.fsContext());
     Value tblCsvBack = io::readtable(Value::fromString(outCsv.as_ref()), {}, &ctx.fsContext());
     ASSERT_TRUE(tblCsvBack.isObject());
-    EXPECT_EQ(tblCsvBack.objectClassNameRef(), "table");
+    EXPECT_EQ(objects::classNameRef(tblCsvBack), "table");
 
     // XLSX round-trip via writetable -> readtable + xlsread
     const keel::String outXlsx = tmp.join("tbl_out.xlsx");
@@ -463,7 +463,7 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
 
     Value tblXlsxBack = io::readtable(Value::fromString(outXlsx.as_ref()), {}, &ctx.fsContext());
     ASSERT_TRUE(tblXlsxBack.isObject());
-    EXPECT_EQ(tblXlsxBack.objectClassNameRef(), "table");
+    EXPECT_EQ(objects::classNameRef(tblXlsxBack), "table");
 
     Value numOnly = io::xlsread(Value::fromString(outXlsx.as_ref()), {}, &ctx.fsContext());
     ASSERT_GE(numOnly.dims().rows(), 1u);

@@ -137,7 +137,7 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
     if (v.type() == ValueType::STRUCT || v.type() == ValueType::OBJECT) {
         keel::Array<keel::String> fnames(alloc);
         if (v.type() == ValueType::OBJECT) {
-            if (const auto *st = v.objectStateConst()) {
+            if (const auto *st = objects::stateConst(v)) {
                 fnames.reserve(st->props.size());
                 for (auto [key, val] : st->props) {
                     keel::unused(val);
@@ -156,7 +156,7 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
         for (keel::usize fi = 0u; fi < fnames.size(); ++fi) fnameRefs.push_back(fnames[fi].as_ref());
 
         keel::matfile::MatArray out = (v.type() == ValueType::OBJECT)
-            ? keel::matfile::MatArray::make_object(v.objectClassNameRef(), dimsRef,
+            ? keel::matfile::MatArray::make_object(objects::classNameRef(v), dimsRef,
                                                    keel::ArrayRef<keel::StringRef>(fnameRefs.data(), fnameRefs.size()), alloc)
             : keel::matfile::MatArray::make_struct(dimsRef,
                                                    keel::ArrayRef<keel::StringRef>(fnameRefs.data(), fnameRefs.size()), alloc);
@@ -165,7 +165,7 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
             for (keel::usize fi = 0u; fi < fnames.size(); ++fi) {
                 Value fval;
                 if (v.type() == ValueType::OBJECT) {
-                    if (const auto *st = v.objectStateAt(ei)) {
+                    if (const auto *st = objects::stateAt(v, ei)) {
                         if (const Value *fv = st->props.get(fnames[fi])) fval = *fv;
                     }
                 } else if (v.isStructArray()) {
@@ -317,7 +317,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
         }
         const auto fnames = arr.field_names();
         if (numElems == 0u) {
-            return Value::objectArray(className, shape, keel::Array<keel::Arc<ObjectState>>(res), false, mr);
+            return objects::createArray(className, shape, keel::Array<keel::Arc<ObjectState>>(res), false, mr);
         }
         if (numElems == 1u && shape.ndims() <= 2) {
             auto st = keel::make_arc_in<ObjectState>(res, res);
@@ -326,7 +326,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
                     st->props.put(fnames[fi].clone(res), matArrayToValue(*fv, mr));
                 }
             }
-            return Value::object(className, keel::move(st), false, mr);
+            return objects::create(className, keel::move(st), false, mr);
         }
         keel::Array<keel::Arc<ObjectState>> states(res);
         states.reserve(numElems);
@@ -339,7 +339,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
             }
             states.push_back(keel::move(st));
         }
-        return Value::objectArray(className, shape, keel::move(states), false, mr);
+        return objects::createArray(className, shape, keel::move(states), false, mr);
     }
 
     if (arr.kind == keel::matfile::MatClass::Sparse)

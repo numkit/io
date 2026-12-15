@@ -23,10 +23,10 @@ namespace {
 
 keel::String formatObjectDisplayLocal(PluginContext *ctx, keel::StringRef name, const Value &obj)
 {
-    const keel::StringRef clsName = obj.objectClassNameRef();
+    const keel::StringRef clsName = objects::classNameRef(obj);
     const BuiltinClass *cls = ctx ? ctx->findClass(clsName) : nullptr;
     keel::String body;
-    const keel::usize n = obj.objectCount();
+    const keel::usize n = objects::count(obj);
     if (cls && cls->dispText) {
         body = cls->dispText(obj);
     }
@@ -54,8 +54,8 @@ keel::String formatObjectDisplayLocal(PluginContext *ctx, keel::StringRef name, 
 void displayObjectLocal(PluginContext *ctx, keel::StringRef name, const Value &obj)
 {
     if (!ctx) return;
-    const BuiltinClass *cls = ctx->findClass(obj.objectClassNameRef());
-    if (cls && obj.objectCount() == 1u) {
+    const BuiltinClass *cls = ctx->findClass(objects::classNameRef(obj));
+    if (cls && objects::count(obj) == 1u) {
         auto call = [&](const ObjectMethod &m) {
             Value self = obj;
             Value outBuf[1];

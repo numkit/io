@@ -97,7 +97,7 @@ keel::String formatTableCellLocal(const Value &col, keel::usize row)
         return os;
     }
     if (col.isObject())
-        return keel::format("<{}>", col.objectClassNameRef());
+        return keel::format("<{}>", objects::classNameRef(col));
     return keel::format("<{}>", mtypeName(col.type()));
 }
 
