@@ -139,7 +139,7 @@ void display(const Value &v, const Value &name, PluginContext *ctx, keel::Alloca
         displayObjectLocal(ctx, nm.as_ref(), v);
         return;
     }
-    ctx->outputText(v.formatDisplay(nm.as_ref(), mr));
+    ctx->outputText(formatDisplay(v, nm.as_ref(), mr));
 }
 
 Value fprintf(const Value &first, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr)
