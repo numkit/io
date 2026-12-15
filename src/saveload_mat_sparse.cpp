@@ -22,7 +22,7 @@ keel::matfile::MatArray sparseToMatArray(const Value &v, keel::Allocator *alloc)
     const keel::usize m = v.dims().rows();
     const keel::usize n = v.dims().cols();
 
-    const bool isComplex = sd && sd->isComplex;
+    const bool isComplex = sd && sd->isComplex();
     keel::matfile::MatArray out(a);
     out.kind = keel::matfile::MatClass::Sparse;
     out.is_complex = isComplex;
@@ -32,18 +32,18 @@ keel::matfile::MatArray sparseToMatArray(const Value &v, keel::Allocator *alloc)
     out.composite = keel::make_unique_in<keel::matfile::MatComposite>(a, a);
 
     keel::usize nnz = 0u;
-    if (sd && sd->isComplex) {
-        nnz = sd->c.values.size();
+    if (sd && sd->isComplex()) {
+        nnz = sd->complexMat().values.size();
         out.composite->sparse_jc.resize(n + 1u);
         for (keel::usize j = 0u; j <= n; ++j)
-            out.composite->sparse_jc[j] = keel::as<keel::u32>(sd->c.col_ptr[j]);
+            out.composite->sparse_jc[j] = keel::as<keel::u32>(sd->complexMat().col_ptr[j]);
         out.composite->sparse_ir.resize(nnz);
         out.data.resize(nnz * sizeof(keel::f64));
         out.imag_data.resize(nnz * sizeof(keel::f64));
         for (keel::usize k = 0u; k < nnz; ++k) {
-            out.composite->sparse_ir[k] = keel::as<keel::u32>(sd->c.row_idx[k]);
-            keel::f64 re = sd->c.values[k].real();
-            keel::f64 im = sd->c.values[k].imag();
+            out.composite->sparse_ir[k] = keel::as<keel::u32>(sd->complexMat().row_idx[k]);
+            keel::f64 re = sd->complexMat().values[k].real();
+            keel::f64 im = sd->complexMat().values[k].imag();
             keel::mem_copy(out.data.data() + k * sizeof(keel::f64), &re, sizeof(keel::f64));
             keel::mem_copy(out.imag_data.data() + k * sizeof(keel::f64), &im, sizeof(keel::f64));
         }
