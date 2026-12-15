@@ -21,6 +21,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io {
 
@@ -67,7 +68,7 @@ void applyTimeoutSec(const Value &tv, keel::http::HttpRequest &req)
         sec = tv.toScalar();
     } else {
         keel::ArenaTemp scratch = keel::get_scratch();
-        sec = tv.viewDouble(scratch)[0];
+        sec = coerce::viewDouble(tv, scratch)[0];
     }
     if (keel::is_finite(sec) && sec > 0.0) {
         const keel::f64 msF = sec * 1000.0;
@@ -262,7 +263,7 @@ Value webread(const Value &url, keel::ArrayRef<Value> opts, keel::Allocator *mr)
     }
     if (contentType == "binary") {
         Value arr = Value::matrix(resp.body.size(), 1u, ValueType::UINT8, mr);
-        keel::u8 *dst = arr.uint8DataMut();
+        keel::u8 *dst = arr.dataMut<keel::u8>();
         if (!resp.body.empty()) keel::mem_copy(dst, resp.body.data(), resp.body.size());
         return arr;
     }

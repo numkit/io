@@ -9,6 +9,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <keel/utf8.h>
+#include <keel/array.h>
 
 #include <numkit/io.hpp>
 #include <numkit/sys/fs_context.hpp>

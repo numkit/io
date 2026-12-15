@@ -16,6 +16,7 @@
 #include <keel/utf8.h>
 
 #include <numkit/value/error.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io::detail {
 
@@ -46,7 +47,7 @@ void saveAsciiCtx(PluginContext *ctx, Environment *env,
         const keel::usize cols = d.cols();
         if (vi > 0u) out.push_back('\n');
         if (rows == 0u || cols == 0u) continue;
-        const keel::ArrayRef<keel::f64> vals = v->viewDouble(scratch);
+        const keel::ArrayRef<keel::f64> vals = numkit::coerce::viewDouble(*v, scratch);
         out.append(keel::csv::write_matrix(vals, rows, cols, wopts, scratch.allocator()).as_ref());
     }
 
@@ -101,7 +102,7 @@ void loadAsciiCtx(PluginContext *ctx, Environment *env,
         M = Value::scalar(mat.data[0], mr);
     } else {
         M = Value::matrix(mat.rows, mat.cols, ValueType::DOUBLE, mr);
-        keel::mem_copy(M.doubleDataMut(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
+        keel::mem_copy(M.dataMut<keel::f64>(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
     }
 
     if (!outs.empty()) {

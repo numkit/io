@@ -9,6 +9,7 @@
 #include <keel/format.h>
 #include <keel/matfile.h>
 #include <keel/string.h>
+#include <keel/arena.h>
 
 #include <numkit/sys/host_hooks.hpp>
 #include <numkit/value/error.hpp>

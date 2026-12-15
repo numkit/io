@@ -20,6 +20,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <keel/time.h>
+#include <keel/arena.h>
 
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/argcheck.hpp>
@@ -49,7 +50,7 @@ Value charValue(keel::Allocator *mr, keel::StringRef s)
         return Value::matrix(0u, 0u, ValueType::CHAR, mr);
     auto v = Value::matrix(1u, s.size(), ValueType::CHAR, mr);
     for (keel::usize i = 0u; i < s.size(); ++i)
-        v.charDataMut()[i] = s[i];
+        v.dataMut<char>()[i] = s[i];
     return v;
 }
 
@@ -176,7 +177,7 @@ Value checkFsKind(const Value &arg, const FsContext *fs, FileStat::Kind want, ke
     if (arg.type() == ValueType::STRING) {
         Value res = Value::matrix(arg.dims().rows(), arg.dims().cols(), ValueType::LOGICAL, mr);
         for (keel::usize i = 0u; i < arg.numel(); ++i)
-            res.logicalDataMut()[i] = checkOne(strings::elemRef(arg, i)) ? 1u : 0u;
+            res.logicalSpanMut().data()[i] = checkOne(strings::elemRef(arg, i)) ? 1u : 0u;
         return res;
     }
     if (arg.isText()) {
@@ -185,7 +186,7 @@ Value checkFsKind(const Value &arg, const FsContext *fs, FileStat::Kind want, ke
     if (arg.isCell()) {
         Value res = Value::matrix(arg.dims().rows(), arg.dims().cols(), ValueType::LOGICAL, mr);
         for (keel::usize i = 0u; i < arg.numel(); ++i)
-            res.logicalDataMut()[i] = checkOne(cells::at(arg, i).toString().as_ref()) ? 1u : 0u;
+            res.logicalSpanMut().data()[i] = checkOne(cells::at(arg, i).toString().as_ref()) ? 1u : 0u;
         return res;
     }
     return Value::logicalScalar(false, mr);

@@ -18,6 +18,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io {
 
@@ -27,7 +28,7 @@ Value charRow(keel::Allocator *mr, keel::StringRef s)
 {
     auto v = Value::matrix(1u, s.size(), ValueType::CHAR, mr);
     for (keel::usize i = 0u; i < s.size(); ++i)
-        v.charDataMut()[i] = s[i];
+        v.dataMut<char>()[i] = s[i];
     return v;
 }
 
@@ -327,7 +328,7 @@ void writematrix(const Value &m, keel::StringRef filename, keel::ArrayRef<Value>
         }
     });
 
-    const keel::ArrayRef<keel::f64> vals = m.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> vals = coerce::viewDouble(m, scratch);
     keel::csv::MatrixWriteOptions wopts;
     wopts.delimiter = delim.as_ref();
     wopts.newline = "\n";

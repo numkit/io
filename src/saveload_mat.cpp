@@ -185,7 +185,7 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
     }
 
     if (v.type() == ValueType::CHAR) {
-        const keel::StringRef rawStr(v.charData(), numElems);
+        const keel::StringRef rawStr(v.data<char>(), numElems);
         if (nd == 2 && dimsBuf[0] == 1u) {
             bool nonAscii = false;
             for (keel::usize i = 0u; i < numElems; ++i) {
@@ -200,15 +200,15 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
     }
 
     if (v.type() == ValueType::COMPLEX) {
-        return keel::matfile::MatArray::from_c64(dimsRef, keel::ArrayRef<keel::c64>(v.complexData(), numElems), alloc);
+        return keel::matfile::MatArray::from_c64(dimsRef, keel::ArrayRef<keel::c64>(v.data<keel::c64>(), numElems), alloc);
     }
 
     if (v.type() == ValueType::COMPLEX_SINGLE) {
-        return keel::matfile::MatArray::from_c32(dimsRef, keel::ArrayRef<keel::c32>(v.complexSingleData(), numElems), alloc);
+        return keel::matfile::MatArray::from_c32(dimsRef, keel::ArrayRef<keel::c32>(v.data<keel::c32>(), numElems), alloc);
     }
 
     if (v.type() == ValueType::LOGICAL) {
-        return keel::matfile::MatArray::from_logical(dimsRef, keel::ArrayRef<keel::u8>(v.logicalData(), numElems), alloc);
+        return keel::matfile::MatArray::from_logical(dimsRef, keel::ArrayRef<keel::u8>(v.logicalSpan().data(), numElems), alloc);
     }
 
     keel::matfile::MatArray out = keel::matfile::MatArray::make_dense(valueTypeToMatClass(v.type()), dimsRef, false, alloc);
@@ -361,7 +361,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
             if (nonAscii) return Value::fromString(arr.to_utf8(mr), mr);
         }
         Value result = createMatrix(shape, ValueType::CHAR, mr);
-        char *out = result.charDataMut();
+        char *out = result.dataMut<char>();
         const keel::usize n = keel::min(numElems, u16s.size());
         for (keel::usize i = 0u; i < n; ++i) out[i] = keel::as<char>(u16s[i] & 0xFFu);
         return result;
@@ -372,11 +372,11 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
             Value result = createMatrix(shape, ValueType::COMPLEX_SINGLE, mr);
             if (numElems > 0u) {
                 if (arr.as_f32().size() >= numElems) {
-                    keel::discard(arr.to_c32_into(keel::MutArrayRef<keel::c32>(result.complexSingleDataMut(), numElems)));
+                    keel::discard(arr.to_c32_into(keel::MutArrayRef<keel::c32>(result.dataMut<keel::c32>(), numElems)));
                 } else {
                     const keel::ArrayRef<keel::f32> re = arr.as_f32();
                     const keel::ArrayRef<keel::f32> im = arr.imag_f32();
-                    keel::c32 *cdata = result.complexSingleDataMut();
+                    keel::c32 *cdata = result.dataMut<keel::c32>();
                     for (keel::usize i = 0u; i < re.size(); ++i) {
                         cdata[i] = keel::c32(re[i], (i < im.size()) ? im[i] : 0.0f);
                     }
@@ -385,7 +385,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
             return result;
         }
         Value result = createComplexMatrix(shape, mr);
-        auto *cdata = result.complexDataMut();
+        auto *cdata = result.dataMut<keel::c64>();
         for (keel::usize i = 0u; i < numElems; ++i) {
             cdata[i] = keel::c64(readMatScalarAsDouble(arr, arr.data, i),
                                  readMatScalarAsDouble(arr, arr.imag_data, i));

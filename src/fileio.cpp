@@ -22,6 +22,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/text_format.hpp>
 #include <numkit/value/transform.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io {
 
@@ -521,7 +522,7 @@ void fread(const Value &fid, keel::ArrayRef<Value> opts, FsContext *fs,
                 });
             });
             if (!handled && outType == ValueType::CHAR) {
-                fillTyped(out.charDataMut(), [](keel::u64, keel::i64, keel::f64 d) {
+                fillTyped(out.dataMut<char>(), [](keel::u64, keel::i64, keel::f64 d) {
                     return keel::as<char>(keel::round_sat<keel::u8>(d));
                 });
             }
@@ -586,7 +587,7 @@ Value fwrite(const Value &fid, const Value &data, keel::ArrayRef<Value> opts,
     const keel::usize numel = data.numel();
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> vals = data.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> vals = coerce::viewDouble(data, scratch);
     keel::Array<char> bytes(numel * bsize, '\0', scratch.allocator());
     char *dst = bytes.data();
     for (keel::usize i = 0u; i < numel; ++i) {

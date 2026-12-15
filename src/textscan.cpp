@@ -18,6 +18,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io {
 
@@ -126,11 +127,11 @@ Value mergeCollectRun(keel::ArrayRef<Value> cols, ColKind kind, keel::Allocator 
     for (keel::usize c = 0u; c < ncols; ++c) {
         const keel::usize off = c * nrows;
         if (kind == ColKind::Int32) {
-            keel::copy_n(cols[c].int32Data(), nrows, out.int32DataMut() + off);
+            keel::copy_n(cols[c].data<keel::i32>(), nrows, out.dataMut<keel::i32>() + off);
         } else if (kind == ColKind::Uint32) {
-            keel::copy_n(cols[c].uint32Data(), nrows, out.uint32DataMut() + off);
+            keel::copy_n(cols[c].data<keel::u32>(), nrows, out.dataMut<keel::u32>() + off);
         } else {
-            keel::copy_n(cols[c].doubleData(), nrows, out.doubleDataMut() + off);
+            keel::copy_n(cols[c].data<keel::f64>(), nrows, out.dataMut<keel::f64>() + off);
         }
     }
     return out;
@@ -474,15 +475,15 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
                                : (ck == ColKind::Uint32) ? ValueType::UINT32 : ValueType::DOUBLE;
             Value col = Value::matrix(k, (k == 0u && vt == ValueType::DOUBLE) ? 0u : 1u, vt, mr);
             if (ck == ColKind::Int32) {
-                keel::i32 *dst = col.int32DataMut();
+                keel::i32 *dst = col.dataMut<keel::i32>();
                 for (keel::usize j = 0u; j < k; ++j)
                     dst[j] = keel::is_nan(numCols[i][j]) ? keel::i32{0} : keel::round_sat<keel::i32>(numCols[i][j]);
             } else if (ck == ColKind::Uint32) {
-                keel::u32 *dst = col.uint32DataMut();
+                keel::u32 *dst = col.dataMut<keel::u32>();
                 for (keel::usize j = 0u; j < k; ++j)
                     dst[j] = keel::is_nan(numCols[i][j]) ? keel::u32{0} : keel::round_sat<keel::u32>(numCols[i][j]);
             } else if (k > 0u) {
-                keel::copy_n(numCols[i].data(), k, col.doubleDataMut());
+                keel::copy_n(numCols[i].data(), k, col.dataMut<keel::f64>());
             }
             rawCols.push_back(keel::move(col));
         }
@@ -559,7 +560,7 @@ void textread(const Value &filename, const Value &fmt, keel::ArrayRef<Value> opt
         if (col.isNumeric() && !col.isComplex()
             && col.type() != ValueType::DOUBLE && col.type() != ValueType::SINGLE) {
             Value dbl = Value::forDims(col.dims(), ValueType::DOUBLE, mr);
-            if (col.numel() > 0u) col.copyAsDouble(dbl.doubleDataMut());
+            if (col.numel() > 0u) coerce::copyAsDouble(col, dbl.dataMut<keel::f64>());
             col = keel::move(dbl);
         }
         outs[i] = keel::move(col);

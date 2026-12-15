@@ -26,6 +26,7 @@
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/text_format.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io {
 
@@ -90,7 +91,7 @@ Value readMatrixCsvValue(keel::StringRef content, const keel::csv::MatrixReadOpt
     if (mat.rows == 0u || mat.cols == 0u)
         return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto M = Value::matrix(mat.rows, mat.cols, ValueType::DOUBLE, mr);
-    keel::mem_copy(M.doubleDataMut(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
+    keel::mem_copy(M.dataMut<keel::f64>(), mat.data.data(), mat.data.size() * sizeof(keel::f64));
     return M;
 }
 
@@ -135,13 +136,13 @@ keel::ArrayRef<keel::f64> extractMatrixDoubles(const Value &M, keel::ArenaTemp &
         buf.resize_uninit(rows * cols);
         for (keel::usize c = 0u; c < cols; ++c) {
             for (keel::usize r = 0u; r < rows; ++r) {
-                buf[c * rows + r] = M.isScalar() ? M.toComplex().real() : complexElem(M, r, c).real();
+                buf[c * rows + r] = M.isScalar() ? coerce::toComplex(M).real() : complexElem(M, r, c).real();
             }
         }
         return buf.as_ref();
     }
     if (M.isNumeric() || M.isLogical())
-        return M.viewDouble(scratch);
+        return coerce::viewDouble(M, scratch);
     buf.resize(rows * cols, 0.0);
     return buf.as_ref();
 }
@@ -246,7 +247,7 @@ keel::String writematrixToString(const Value &m, keel::Allocator *mr)
                     0, 0, "writematrix", "", "nk:writematrix:nd");
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> vals = m.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> vals = coerce::viewDouble(m, scratch);
 
     keel::csv::MatrixWriteOptions wopts;
     wopts.delimiter = ",";
@@ -337,7 +338,7 @@ Value dlmread(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs, 
     if (argIdx < opts.size()) {
         if (opts[argIdx].numel() == 4u) {
             keel::f64 rng[4]{};
-            opts[argIdx].copyAsDouble(rng);
+            coerce::copyAsDouble(opts[argIdx], rng);
             ropts.skip_rows = keel::as<keel::usize>(rng[0]);
             ropts.skip_cols = keel::as<keel::usize>(rng[1]);
             ropts.last_row = keel::as<keel::usize>(rng[2]);
@@ -357,7 +358,7 @@ Value dlmread(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs, 
                                 0, 0, "dlmread", "", "nk:dlmread:badRange");
                 }
                 keel::f64 rng[4]{};
-                opts[argIdx + 2u].copyAsDouble(rng);
+                coerce::copyAsDouble(opts[argIdx + 2u], rng);
                 ropts.has_range = true;
                 ropts.last_row = keel::as<keel::usize>(rng[2]);
                 ropts.last_col = keel::as<keel::usize>(rng[3]);

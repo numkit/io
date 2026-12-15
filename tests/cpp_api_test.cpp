@@ -24,7 +24,7 @@ using namespace numkit;
 
 double matAt(const Value &v, keel::usize r, keel::usize c)
 {
-    return v.doubleData()[c * v.dims().rows() + r];
+    return v.data<keel::f64>()[c * v.dims().rows() + r];
 }
 
 struct TempDirGuard {
@@ -118,10 +118,10 @@ TEST_F(IoFixture, FileIoBinaryAndTextRoundTrip)
     ASSERT_GE(fidOut.toScalar(), 3.0);
 
     Value payload = Value::matrix(1u, 4u, ValueType::UINT8);
-    payload.uint8DataMut()[0] = 10u;
-    payload.uint8DataMut()[1] = 20u;
-    payload.uint8DataMut()[2] = 30u;
-    payload.uint8DataMut()[3] = 40u;
+    payload.dataMut<keel::u8>()[0] = 10u;
+    payload.dataMut<keel::u8>()[1] = 20u;
+    payload.dataMut<keel::u8>()[2] = 30u;
+    payload.dataMut<keel::u8>()[3] = 40u;
     {
         Value opts[1] = {Value::fromString("uint8")};
         Value written = io::fwrite(fidOut, payload, opts, &ctx.fsContext());
@@ -150,8 +150,8 @@ TEST_F(IoFixture, FileIoBinaryAndTextRoundTrip)
     EXPECT_DOUBLE_EQ(readOuts[1].toScalar(), 4.0);
     ASSERT_EQ(readOuts[0].type(), ValueType::UINT8);
     ASSERT_EQ(readOuts[0].numel(), 4u);
-    EXPECT_EQ(readOuts[0].uint8Data()[0], 10u);
-    EXPECT_EQ(readOuts[0].uint8Data()[3], 40u);
+    EXPECT_EQ(readOuts[0].data<keel::u8>()[0], 10u);
+    EXPECT_EQ(readOuts[0].data<keel::u8>()[3], 40u);
     EXPECT_DOUBLE_EQ(io::fclose(fidIn, &ctx.fsContext()).toScalar(), 0.0);
 
     // Text line reading via fgetl / fgets
@@ -261,10 +261,10 @@ TEST_F(IoFixture, CsvTextAndPathsApis)
 TEST_F(IoFixture, DlmWriteAndDlmReadVariants)
 {
     Value m = Value::matrix(2u, 2u, ValueType::DOUBLE);
-    m.doubleDataMut()[0] = 1.25;
-    m.doubleDataMut()[1] = 3.5;
-    m.doubleDataMut()[2] = 2.75;
-    m.doubleDataMut()[3] = 4.125;
+    m.dataMut<keel::f64>()[0] = 1.25;
+    m.dataMut<keel::f64>()[1] = 3.5;
+    m.dataMut<keel::f64>()[2] = 2.75;
+    m.dataMut<keel::f64>()[3] = 4.125;
 
     // Positional (delim, R, C)
     const keel::String posPath = tmp.join("dlm_pos.txt");
@@ -305,9 +305,9 @@ TEST_F(IoFixture, DlmWriteAndDlmReadVariants)
 TEST_F(IoFixture, JsonEncodeDecodeRoundTrip)
 {
     Value vec = Value::matrix(3u, 1u, ValueType::DOUBLE);
-    vec.doubleDataMut()[0] = 1.5;
-    vec.doubleDataMut()[1] = std::nan("");
-    vec.doubleDataMut()[2] = 3.5;
+    vec.dataMut<keel::f64>()[0] = 1.5;
+    vec.dataMut<keel::f64>()[1] = std::nan("");
+    vec.dataMut<keel::f64>()[2] = 3.5;
 
     Value st = structs::create();
     structs::fieldMut(st, "name") = Value::fromString("nk");
@@ -353,7 +353,7 @@ TEST_F(IoFixture, TextscanAndTextread)
     ASSERT_TRUE(trOuts[0].isCell());
     ASSERT_EQ(trOuts[0].numel(), 2u);
     EXPECT_EQ(cells::at(trOuts[0], 0u).toString(), "x");
-    EXPECT_DOUBLE_EQ(trOuts[1].doubleData()[1], 2.5);
+    EXPECT_DOUBLE_EQ(trOuts[1].data<keel::f64>()[1], 2.5);
 }
 
 TEST_F(IoFixture, GzipAndZipRoundTrip)
@@ -401,10 +401,10 @@ TEST_F(IoFixture, GzipAndZipRoundTrip)
 TEST_F(IoFixture, SaveAndLoadMatRoundTrip)
 {
     Value a = Value::matrix(2u, 2u, ValueType::DOUBLE);
-    a.doubleDataMut()[0] = 1.0;
-    a.doubleDataMut()[1] = 2.0;
-    a.doubleDataMut()[2] = 3.0;
-    a.doubleDataMut()[3] = 4.0;
+    a.dataMut<keel::f64>()[0] = 1.0;
+    a.dataMut<keel::f64>()[1] = 2.0;
+    a.dataMut<keel::f64>()[2] = 3.0;
+    a.dataMut<keel::f64>()[3] = 4.0;
 
     Value vars = structs::create();
     structs::fieldMut(vars, "A") = a;
@@ -469,11 +469,11 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
 
     Value numOnly = io::xlsread(Value::fromString(outXlsx.as_ref()), {}, &ctx.fsContext());
     ASSERT_GE(numOnly.dims().rows(), 1u);
-    EXPECT_DOUBLE_EQ(numOnly.doubleData()[0], 95.0);
+    EXPECT_DOUBLE_EQ(numOnly.data<keel::f64>()[0], 95.0);
 
     auto [xNum, xTxt, xRaw] = io::xlsread<3>(Value::fromString(outXlsx.as_ref()), {}, &ctx.fsContext());
     ASSERT_GE(xNum.dims().rows(), 1u);
-    EXPECT_DOUBLE_EQ(xNum.doubleData()[0], 95.0);
+    EXPECT_DOUBLE_EQ(xNum.data<keel::f64>()[0], 95.0);
     ASSERT_TRUE(xTxt.isCell());
     ASSERT_TRUE(xRaw.isCell());
     EXPECT_EQ(cells::at(xTxt, 0u).toString(), "Name");

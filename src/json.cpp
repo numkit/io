@@ -18,6 +18,7 @@
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io {
 
@@ -105,7 +106,7 @@ void encodeValue(const Value &v, keel::json::Writer &w, bool convertInfAndNaN)
             return;
         }
         keel::ArenaTemp scratch = keel::get_scratch();
-        const auto dv = v.viewDouble(scratch);
+        const auto dv = coerce::viewDouble(v, scratch);
         const keel::usize R = v.dims().rows();
         const keel::usize C = v.dims().cols();
         if (R == 1u || C == 1u) {
@@ -167,7 +168,7 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
         }
         if (anyNum && allNumOrNull) {
             Value v = Value::matrix(arr.size(), 1u, ValueType::DOUBLE, mr);
-            keel::f64 *dst = v.doubleDataMut();
+            keel::f64 *dst = v.dataMut<keel::f64>();
             keel::usize idx = 0u;
             for (const keel::json::ValueView el : arr) {
                 dst[idx++] = (el.kind() == keel::json::Kind::Null)
@@ -192,7 +193,7 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
         if (allScalarNum) {
             Value v = Value::matrix(elems.size(), 1u, ValueType::DOUBLE, mr);
             for (keel::usize i = 0u; i < elems.size(); ++i)
-                v.doubleDataMut()[i] = elems[i].toScalar();
+                v.dataMut<keel::f64>()[i] = elems[i].toScalar();
             return v;
         }
 
@@ -209,10 +210,10 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
         if (allVecNumSameLen && C > 0u) {
             const keel::usize R = elems.size();
             Value v = Value::matrix(R, C, ValueType::DOUBLE, mr);
-            keel::f64 *dst = v.doubleDataMut();
+            keel::f64 *dst = v.dataMut<keel::f64>();
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             for (keel::usize r = 0u; r < R; ++r) {
-                const auto rv = elems[r].viewDouble(scratch);
+                const auto rv = coerce::viewDouble(elems[r], scratch);
                 for (keel::usize c = 0u; c < C; ++c)
                     dst[r + c * R] = rv[c];
             }

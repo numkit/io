@@ -31,6 +31,7 @@
 #include <numkit/value/value_type.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::io {
 
@@ -66,7 +67,7 @@ keel::String formatTableCellLocal(const Value &col, keel::usize row)
         keel::String s;
         s.reserve(nc + 2u);
         s.push_back('\'');
-        const char *cd = col.charData();
+        const char *cd = col.data<char>();
         for (keel::usize j = 0u; j < nc; ++j)
             s.push_back(cd[row + j * nr]);
         s.push_back('\'');
@@ -74,17 +75,17 @@ keel::String formatTableCellLocal(const Value &col, keel::usize row)
     }
     if (col.isLogical()) {
         if (nc == 1u)
-            return keel::String::from(col.logicalData()[row] ? "true" : "false");
+            return keel::String::from(col.logicalSpan().data()[row] ? "true" : "false");
         keel::String os;
         for (keel::usize j = 0u; j < nc; ++j) {
             if (j > 0u) os.append("  ");
-            os.append(col.logicalData()[row + j * nr] ? "true" : "false");
+            os.append(col.logicalSpan().data()[row + j * nr] ? "true" : "false");
         }
         return os;
     }
     if (col.isNumeric()) {
         keel::ArenaTemp scratch = keel::get_scratch();
-        const auto cv = col.viewDouble(scratch);
+        const auto cv = coerce::viewDouble(col, scratch);
         keel::String os;
         for (keel::usize j = 0u; j < nc; ++j) {
             if (j > 0u) os.append("  ");
@@ -370,7 +371,7 @@ Value readtable(const Value &filename, keel::ArrayRef<Value> optsArgs,
                            || (numCount == 0u && strCount == 0u);
         if (isNumCol) {
             Value col = Value::matrix(nrows, 1u, ValueType::DOUBLE, mr);
-            keel::f64 *dst = col.doubleDataMut();
+            keel::f64 *dst = col.dataMut<keel::f64>();
             const keel::f64 nan = keel::Limits<keel::f64>::quiet_nan();
             for (keel::usize r = dataStart; r < maxR; ++r) {
                 const auto &cell = grid.cells[r][c];
@@ -418,7 +419,7 @@ void writetable(const Value &tbl, keel::ArrayRef<Value> optsArgs,
     keel::Array<keel::ArrayRef<keel::f64>> numCols(nc, sa);
     for (keel::usize j = 0u; j < nc; ++j) {
         if (p->cols[j].isNumeric())
-            numCols[j] = p->cols[j].viewDouble(scratch);
+            numCols[j] = coerce::viewDouble(p->cols[j], scratch);
     }
 
     try {
@@ -518,7 +519,7 @@ void xlsread(const Value &filename, keel::ArrayRef<Value> optsArgs,
         if (rMin < rMax && cMin < cMax) {
             const keel::usize nr = rMax - rMin, nc = cMax - cMin;
             Value num = Value::matrix(nr, nc, ValueType::DOUBLE, mr);
-            keel::f64 *dst = num.doubleDataMut();
+            keel::f64 *dst = num.dataMut<keel::f64>();
             const keel::f64 nan = keel::Limits<keel::f64>::quiet_nan();
             for (keel::usize c = 0u; c < nc; ++c) {
                 for (keel::usize r = 0u; r < nr; ++r) {
