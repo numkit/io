@@ -26,6 +26,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::io {
 
@@ -500,10 +501,10 @@ Value dir(const Value &target, FsContext *fs, keel::Allocator *mr)
     FsContext::ResolvedPath rp;
     auto entries = listDirEntries(target, fs, mr, rp);
     if (entries.empty())
-        return Value::structure(mr);
-    Value arr = Value::structArray(entries.size(), 1u, mr);
+        return structs::create(mr);
+    Value arr = structs::createArray(entries.size(), 1u, mr);
     for (keel::usize i = 0u; i < entries.size(); ++i) {
-        auto &fields = arr.structArrayElem(i);
+        auto &fields = structs::arrayElemMut(arr, i);
         fields.put(keel::String("name", mr), Value::fromString(entries[i].name, mr));
         fields.put(keel::String("folder", mr), Value::fromString(rp.path, mr));
         fields.put(keel::String("isdir", mr), Value::logicalScalar(entries[i].isDirectory, mr));

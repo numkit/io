@@ -25,6 +25,7 @@
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::io {
 
@@ -148,7 +149,7 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
                 keel::sort(fnames);
             }
         } else {
-            auto fnOrder = v.fieldNamesInOrder();
+            auto fnOrder = structs::fieldNamesInOrder(v);
             fnames.reserve(fnOrder.size());
             for (const auto &fn : fnOrder) fnames.push_back(fn.clone(alloc));
         }
@@ -170,11 +171,11 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
                     if (const auto *st = objects::stateAt(v, ei)) {
                         if (const Value *fv = st->props.get(fnames[fi])) fval = *fv;
                     }
-                } else if (v.isStructArray()) {
-                    const auto &m = v.structArrayElem(ei);
+                } else if (structs::isArray(v)) {
+                    const auto &m = structs::arrayElem(v, ei);
                     if (const Value *fv = m.get(fnames[fi])) fval = *fv;
                 } else {
-                    const auto &m = v.structFields();
+                    const auto &m = structs::fields(v);
                     if (const Value *fv = m.get(fnames[fi])) fval = *fv;
                 }
                 *out.field_mut(ei, fi) = valueToMatArray(fval, alloc);
@@ -273,21 +274,21 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
     if (arr.kind == keel::matfile::MatClass::Struct) {
         Value result;
         if (numElems == 1u && shape.ndims() <= 2) {
-            result = Value::structure(mr);
+            result = structs::create(mr);
         } else if (shape.ndims() <= 2) {
-            result = Value::structArray(shape.rows(), shape.cols(), mr);
+            result = structs::createArray(shape.rows(), shape.cols(), mr);
         } else {
-            result = Value::structArray(0u, 0u, mr);
+            result = structs::createArray(0u, 0u, mr);
             resizeND(result, d, nd, mr);
         }
         const auto fnames = arr.field_names();
         for (keel::usize fi = 0u; fi < fnames.size(); ++fi) {
             if (numElems == 0u) {
-                result.setFieldAll(fnames[fi], Value{});
+                structs::setFieldAll(result, fnames[fi], Value{});
             } else {
                 for (keel::usize ei = 0u; ei < numElems; ++ei) {
                     if (auto fv = arr.field(ei, fi)) {
-                        result.setField(ei, fnames[fi], matArrayToValue(*fv, mr));
+                        structs::setField(result, ei, fnames[fi], matArrayToValue(*fv, mr));
                     }
                 }
             }
@@ -516,9 +517,9 @@ void saveMat(const Value &varsStruct, keel::StringRef filename, keel::i32 matVer
     keel::matfile::MatVersion targetVer = toMatVersion(matVersion);
     mergeExistingMatIfAppend(resolved, appendMode, true, targetVer, vars, mr);
 
-    const auto fnames = varsStruct.fieldNamesInOrder();
+    const auto fnames = structs::fieldNamesInOrder(varsStruct);
     for (const auto &fn : fnames)
-        upsertMatVar(vars, fn.as_ref(), varsStruct.field(fn), mr);
+        upsertMatVar(vars, fn.as_ref(), structs::field(varsStruct, fn), mr);
 
     writeMatResolved(resolved, vars, targetVer, noCompression, mr);
 }
@@ -532,7 +533,7 @@ Value loadMat(keel::StringRef filename, keel::ArrayRef<keel::StringRef> varnames
         throw Error(keel::format("load: cannot resolve '{}'", filename));
 
     const auto file = decodeMatResolved(resolved, mr);
-    Value asStruct = Value::structure(mr);
+    Value asStruct = structs::create(mr);
     for (keel::usize i = 0u; i < file.vars.size(); ++i) {
         const auto &var = file.vars[i];
         if (var.name.empty()) continue;
@@ -546,7 +547,7 @@ Value loadMat(keel::StringRef filename, keel::ArrayRef<keel::StringRef> varnames
             }
             if (!requested) continue;
         }
-        asStruct.setField(0u, var.name, matArrayToValue(var.value, mr));
+        structs::setField(asStruct, 0u, var.name, matArrayToValue(var.value, mr));
     }
     return asStruct;
 }
@@ -582,12 +583,12 @@ void saveMatCtx(PluginContext *ctx, Environment *env,
             throw Error(keel::format("save: '{}' is not a scalar struct", flags.structVarName));
         }
         if (varnames.empty()) {
-            const auto &fnames = sv->fieldNamesInOrder();
-            for (const auto &fn : fnames) upsertMatVar(vars, fn.as_ref(), sv->field(fn), mr);
+            const auto &fnames = structs::fieldNamesInOrder(*sv);
+            for (const auto &fn : fnames) upsertMatVar(vars, fn.as_ref(), structs::field(*sv, fn), mr);
         } else {
             for (const auto &fn : varnames) {
-                if (!sv->hasField(fn)) throw Error(keel::format("save: field '{}' not found", fn));
-                upsertMatVar(vars, fn.as_ref(), sv->field(fn), mr);
+                if (!structs::hasField(*sv, fn)) throw Error(keel::format("save: field '{}' not found", fn));
+                upsertMatVar(vars, fn.as_ref(), structs::field(*sv, fn), mr);
             }
         }
     } else if (varnames.empty()) {
@@ -620,7 +621,7 @@ void loadMatCtx(PluginContext *ctx, Environment *env,
     const auto file = decodeMatResolved(resolved, mr);
 
     Value asStruct;
-    if (!outs.empty()) asStruct = Value::structure(mr);
+    if (!outs.empty()) asStruct = structs::create(mr);
 
     for (keel::usize i = 0u; i < file.vars.size(); ++i) {
         const auto &var = file.vars[i];
@@ -637,7 +638,7 @@ void loadMatCtx(PluginContext *ctx, Environment *env,
         }
         Value val = matArrayToValue(var.value, mr);
         if (!outs.empty()) {
-            asStruct.setField(0u, var.name, keel::move(val));
+            structs::setField(asStruct, 0u, var.name, keel::move(val));
         } else if (ctx) {
             ctx->setEnvVar(env, var.name, val);
             ctx->assignToCaller(0, var.name, keel::move(val));

@@ -20,6 +20,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::io {
 
@@ -80,18 +81,18 @@ void applyTimeoutSec(const Value &tv, keel::http::HttpRequest &req)
 void applyWebOptions(const Value &opts, keel::http::HttpRequest &req, keel::String &contentTypeOut)
 {
     if (!opts.isStruct()) return;
-    if (opts.hasField("Timeout")) {
-        applyTimeoutSec(opts.field("Timeout"), req);
+    if (structs::hasField(opts, "Timeout")) {
+        applyTimeoutSec(structs::field(opts, "Timeout"), req);
     }
-    if (opts.hasField("UserAgent") && opts.field("UserAgent").isText()) {
-        req.user_agent = opts.field("UserAgent").toString();
+    if (structs::hasField(opts, "UserAgent") && structs::field(opts, "UserAgent").isText()) {
+        req.user_agent = structs::field(opts, "UserAgent").toString();
     }
-    if (opts.hasField("ContentType") && opts.field("ContentType").isText()) {
-        contentTypeOut = opts.field("ContentType").toString();
+    if (structs::hasField(opts, "ContentType") && structs::field(opts, "ContentType").isText()) {
+        contentTypeOut = structs::field(opts, "ContentType").toString();
         contentTypeOut.to_ascii_lower_in_place();
     }
-    if (opts.hasField("RequestMethod") && opts.field("RequestMethod").isText()) {
-        keel::String m = opts.field("RequestMethod").toString();
+    if (structs::hasField(opts, "RequestMethod") && structs::field(opts, "RequestMethod").isText()) {
+        keel::String m = structs::field(opts, "RequestMethod").toString();
         m.to_ascii_lower_in_place();
         if (m == "post") req.method = keel::http::HttpMethod::Post;
         else if (m == "put") req.method = keel::http::HttpMethod::Put;
@@ -99,8 +100,8 @@ void applyWebOptions(const Value &opts, keel::http::HttpRequest &req, keel::Stri
         else if (m == "patch") req.method = keel::http::HttpMethod::Patch;
         else req.method = keel::http::HttpMethod::Get;
     }
-    if (opts.hasField("HeaderFields") && opts.field("HeaderFields").isCell()) {
-        const Value &hf = opts.field("HeaderFields");
+    if (structs::hasField(opts, "HeaderFields") && structs::field(opts, "HeaderFields").isCell()) {
+        const Value &hf = structs::field(opts, "HeaderFields");
         const keel::usize rows = hf.dims().rows();
         const keel::usize cols = hf.dims().cols();
         if (cols == 2u) {
@@ -118,24 +119,24 @@ void applyWebOptions(const Value &opts, keel::http::HttpRequest &req, keel::Stri
 
 Value weboptions(keel::ArrayRef<Value> optsArgs, keel::Allocator *mr)
 {
-    Value opts = Value::structure(mr);
-    opts.field("CharacterEncoding") = Value::fromString("auto", mr);
-    opts.field("UserAgent") = Value::fromString("NumKit/1.0", mr);
-    opts.field("Timeout") = Value::scalar(15.0, mr);
-    opts.field("Username") = Value::fromString("", mr);
-    opts.field("Password") = Value::fromString("", mr);
-    opts.field("KeyName") = Value::fromString("", mr);
-    opts.field("KeyValue") = Value::fromString("", mr);
-    opts.field("ContentType") = Value::fromString("auto", mr);
-    opts.field("MediaType") = Value::fromString("auto", mr);
-    opts.field("RequestMethod") = Value::fromString("auto", mr);
-    opts.field("ArrayFormat") = Value::fromString("csv", mr);
-    opts.field("HeaderFields") = cells::create(0u, 0u, mr);
-    opts.field("CertificateFilename") = Value::fromString("default", mr);
+    Value opts = structs::create(mr);
+    structs::fieldMut(opts, "CharacterEncoding") = Value::fromString("auto", mr);
+    structs::fieldMut(opts, "UserAgent") = Value::fromString("NumKit/1.0", mr);
+    structs::fieldMut(opts, "Timeout") = Value::scalar(15.0, mr);
+    structs::fieldMut(opts, "Username") = Value::fromString("", mr);
+    structs::fieldMut(opts, "Password") = Value::fromString("", mr);
+    structs::fieldMut(opts, "KeyName") = Value::fromString("", mr);
+    structs::fieldMut(opts, "KeyValue") = Value::fromString("", mr);
+    structs::fieldMut(opts, "ContentType") = Value::fromString("auto", mr);
+    structs::fieldMut(opts, "MediaType") = Value::fromString("auto", mr);
+    structs::fieldMut(opts, "RequestMethod") = Value::fromString("auto", mr);
+    structs::fieldMut(opts, "ArrayFormat") = Value::fromString("csv", mr);
+    structs::fieldMut(opts, "HeaderFields") = cells::create(0u, 0u, mr);
+    structs::fieldMut(opts, "CertificateFilename") = Value::fromString("default", mr);
     argcheck::ArgParser parser(optsArgs, "weboptions", 1u);
     parser.forEachRawNvPair(
         [&](keel::StringRef k, const Value &val) {
-            opts.field(k) = val;
+            structs::fieldMut(opts, k) = val;
         },
         "nk:weboptions:badParamName");
     return opts;

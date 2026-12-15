@@ -16,6 +16,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/cell_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace {
 
@@ -242,7 +243,7 @@ TEST_F(IoFixture, CsvTextAndPathsApis)
         EXPECT_TRUE(io::isfile(Value::fromString(nestedFile.as_ref()), &ctx.fsContext()).toScalar() == 1.0);
 
         Value listing = io::dir(Value::fromString(sub.as_ref()), &ctx.fsContext());
-        EXPECT_TRUE(listing.isStructArray() || listing.isStruct());
+        EXPECT_TRUE(structs::isArray(listing) || listing.isStruct());
 
         Value prevDir = io::cd(Value::fromString(sub.as_ref()), &ctx.fsContext());
         EXPECT_FALSE(prevDir.toString().empty());
@@ -308,10 +309,10 @@ TEST_F(IoFixture, JsonEncodeDecodeRoundTrip)
     vec.doubleDataMut()[1] = std::nan("");
     vec.doubleDataMut()[2] = 3.5;
 
-    Value st = Value::structure();
-    st.field("name") = Value::fromString("nk");
-    st.field("flag") = Value::logicalScalar(true);
-    st.field("vals") = vec;
+    Value st = structs::create();
+    structs::fieldMut(st, "name") = Value::fromString("nk");
+    structs::fieldMut(st, "flag") = Value::logicalScalar(true);
+    structs::fieldMut(st, "vals") = vec;
 
     Value encoded = io::jsonencode(st);
     ASSERT_TRUE(encoded.isText());
@@ -322,20 +323,20 @@ TEST_F(IoFixture, JsonEncodeDecodeRoundTrip)
     Value decoded = io::jsondecode(Value::fromString(
         R"({"title":"demo","ok":true,"arr":[[1,2],[3,4]],"objs":[{"x":1},{"x":2}]})"));
     ASSERT_TRUE(decoded.isStruct());
-    EXPECT_EQ(decoded.field("title").toString(), "demo");
-    EXPECT_TRUE(decoded.field("ok").isLogical() && decoded.field("ok").toScalar() == 1.0);
+    EXPECT_EQ(structs::field(decoded, "title").toString(), "demo");
+    EXPECT_TRUE(structs::field(decoded, "ok").isLogical() && structs::field(decoded, "ok").toScalar() == 1.0);
 
-    const Value &arr = decoded.field("arr");
+    const Value &arr = structs::field(decoded, "arr");
     ASSERT_EQ(arr.dims().rows(), 2u);
     ASSERT_EQ(arr.dims().cols(), 2u);
     EXPECT_DOUBLE_EQ(matAt(arr, 0u, 1u), 2.0);
     EXPECT_DOUBLE_EQ(matAt(arr, 1u, 0u), 3.0);
 
-    const Value &objs = decoded.field("objs");
-    ASSERT_TRUE(objs.isStructArray());
+    const Value &objs = structs::field(decoded, "objs");
+    ASSERT_TRUE(structs::isArray(objs));
     ASSERT_EQ(objs.numel(), 2u);
-    EXPECT_DOUBLE_EQ(objs.structArrayElem(0u).get("x")->toScalar(), 1.0);
-    EXPECT_DOUBLE_EQ(objs.structArrayElem(1u).get("x")->toScalar(), 2.0);
+    EXPECT_DOUBLE_EQ(structs::arrayElem(objs, 0u).get("x")->toScalar(), 1.0);
+    EXPECT_DOUBLE_EQ(structs::arrayElem(objs, 1u).get("x")->toScalar(), 2.0);
 }
 
 TEST_F(IoFixture, TextscanAndTextread)
@@ -405,20 +406,20 @@ TEST_F(IoFixture, SaveAndLoadMatRoundTrip)
     a.doubleDataMut()[2] = 3.0;
     a.doubleDataMut()[3] = 4.0;
 
-    Value vars = Value::structure();
-    vars.field("A") = a;
-    vars.field("msg") = Value::fromString("numkit");
+    Value vars = structs::create();
+    structs::fieldMut(vars, "A") = a;
+    structs::fieldMut(vars, "msg") = Value::fromString("numkit");
 
     const keel::String matPath = tmp.join("test_v5.mat");
     io::saveMat(vars, matPath.as_ref(), 5, false, false, &ctx.fsContext());
 
     Value loaded = io::loadMat(matPath.as_ref(), {}, &ctx.fsContext());
     ASSERT_TRUE(loaded.isStruct());
-    const Value &aBack = loaded.field("A");
+    const Value &aBack = structs::field(loaded, "A");
     ASSERT_EQ(aBack.dims().rows(), 2u);
     ASSERT_EQ(aBack.dims().cols(), 2u);
     EXPECT_DOUBLE_EQ(matAt(aBack, 1u, 1u), 4.0);
-    EXPECT_EQ(loaded.field("msg").toString(), "numkit");
+    EXPECT_EQ(structs::field(loaded, "msg").toString(), "numkit");
 }
 
 TEST_F(IoFixture, WebOptionsAndTableIo)
@@ -429,8 +430,8 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
     };
     const Value wo = io::weboptions(woArgs);
     ASSERT_TRUE(wo.isStruct());
-    EXPECT_DOUBLE_EQ(wo.field("Timeout").toScalar(), 7.0);
-    EXPECT_EQ(wo.field("ContentType").toString(), "json");
+    EXPECT_DOUBLE_EQ(structs::field(wo, "Timeout").toScalar(), 7.0);
+    EXPECT_EQ(structs::field(wo, "ContentType").toString(), "json");
 
     const keel::String csvPath = tmp.join("tbl.csv");
     Value lines = cells::create(3u, 1u);

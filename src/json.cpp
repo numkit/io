@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/cell_ops.hpp>
 #include <numkit/value/string_ops.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::io {
 
@@ -52,12 +53,12 @@ void encodeValue(const Value &v, keel::json::Writer &w, bool convertInfAndNaN)
             w.end_array();
             return;
         }
-        const auto fields = v.fieldNamesInOrder();
+        const auto fields = structs::fieldNamesInOrder(v);
         if (v.numel() == 1u) {
             w.begin_object();
             for (keel::usize i = 0u; i < fields.size(); ++i) {
                 w.key(fields[i].as_ref());
-                encodeValue(v.field(fields[i]), w, convertInfAndNaN);
+                encodeValue(structs::field(v, fields[i]), w, convertInfAndNaN);
             }
             w.end_object();
             return;
@@ -65,7 +66,7 @@ void encodeValue(const Value &v, keel::json::Writer &w, bool convertInfAndNaN)
         w.begin_array();
         for (keel::usize elem = 0u; elem < v.numel(); ++elem) {
             w.begin_object();
-            const auto &m = v.structArrayElem(elem);
+            const auto &m = structs::arrayElem(v, elem);
             for (keel::usize fi = 0u; fi < fields.size(); ++fi) {
                 w.key(fields[fi].as_ref());
                 if (const Value *fv = m.get(fields[fi]))
@@ -142,9 +143,9 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
     case keel::json::Kind::String:
         return Value::fromString(view.str_or({}), mr);
     case keel::json::Kind::Object: {
-        Value st = Value::structure(mr);
+        Value st = structs::create(mr);
         for (const auto member : view.object_or_empty()) {
-            st.setField(0u, member.key, decodeJsonView(member.value, mr));
+            structs::setField(st, 0u, member.key, decodeJsonView(member.value, mr));
         }
         return st;
     }
@@ -220,15 +221,15 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
 
         bool allSameStruct = elems[0].isStruct() && elems[0].numel() == 1u;
         if (allSameStruct) {
-            const keel::Array<keel::String> f0 = elems[0].fieldNamesInOrder(mr);
+            const keel::Array<keel::String> f0 = structs::fieldNamesInOrder(elems[0], mr);
             for (keel::usize i = 1u; i < elems.size(); ++i) {
                 if (!elems[i].isStruct() || elems[i].numel() != 1u
-                    || elems[i].structFields().size() != f0.size()) {
+                    || structs::fields(elems[i]).size() != f0.size()) {
                     allSameStruct = false;
                     break;
                 }
                 for (keel::usize k = 0u; k < f0.size(); ++k) {
-                    if (!elems[i].hasField(f0[k])) {
+                    if (!structs::hasField(elems[i], f0[k])) {
                         allSameStruct = false;
                         break;
                     }
@@ -236,10 +237,10 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
                 if (!allSameStruct) break;
             }
             if (allSameStruct) {
-                Value sa = Value::structArray(elems.size(), 1u, mr);
+                Value sa = structs::createArray(elems.size(), 1u, mr);
                 for (keel::usize i = 0u; i < elems.size(); ++i) {
                     for (keel::usize k = 0u; k < f0.size(); ++k)
-                        sa.setField(i, f0[k], elems[i].field(f0[k]));
+                        structs::setField(sa, i, f0[k], structs::field(elems[i], f0[k]));
                 }
                 return sa;
             }

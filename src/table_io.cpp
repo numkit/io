@@ -241,16 +241,16 @@ Value detectImportOptions(const Value &filename, keel::ArrayRef<Value> optsArgs,
         for (keel::usize c = 0u; c < grid.cols; ++c)
             cells::atMut(vnOrigCell, c) = Value::fromString(grid.cells[0][c].text, mr);
     }
-    Value opts = Value::structure(mr);
-    opts.field("VariableNames") = vnCell;
-    opts.field("OriginalVariableNames") = keel::move(vnOrigCell);
-    opts.field("SelectedVariableNames") = vnCell;
-    opts.field("VariableTypes") = keel::move(vtCell);
-    opts.field("Sheet") = Value::fromString(sheetName, mr);
-    opts.field("SheetNum") = Value::scalar(keel::as<keel::f64>(sheetNum), mr);
-    opts.field("PreserveVariableNames") = Value::logicalScalar(preserveNames, mr);
-    opts.field("VariableNamingRule") = Value::fromString(preserveNames ? "preserve" : "modify", mr);
-    opts.field("TreatAsMissing") = cells::create(0u, 0u, mr);
+    Value opts = structs::create(mr);
+    structs::fieldMut(opts, "VariableNames") = vnCell;
+    structs::fieldMut(opts, "OriginalVariableNames") = keel::move(vnOrigCell);
+    structs::fieldMut(opts, "SelectedVariableNames") = vnCell;
+    structs::fieldMut(opts, "VariableTypes") = keel::move(vtCell);
+    structs::fieldMut(opts, "Sheet") = Value::fromString(sheetName, mr);
+    structs::fieldMut(opts, "SheetNum") = Value::scalar(keel::as<keel::f64>(sheetNum), mr);
+    structs::fieldMut(opts, "PreserveVariableNames") = Value::logicalScalar(preserveNames, mr);
+    structs::fieldMut(opts, "VariableNamingRule") = Value::fromString(preserveNames ? "preserve" : "modify", mr);
+    structs::fieldMut(opts, "TreatAsMissing") = cells::create(0u, 0u, mr);
     return opts;
 }
 
@@ -267,7 +267,7 @@ Value setvaropts(const Value &optsIn, keel::ArrayRef<Value> optsArgs, keel::Allo
             Value c = cells::create(1u, tokens.size(), mr);
             for (keel::usize j = 0u; j < tokens.size(); ++j)
                 cells::atMut(c, j) = Value::fromString(tokens[j], mr);
-            opts.field("TreatAsMissing") = keel::move(c);
+            structs::fieldMut(opts, "TreatAsMissing") = keel::move(c);
         }
     });
     return opts;
@@ -291,17 +291,17 @@ Value readtable(const Value &filename, keel::ArrayRef<Value> optsArgs,
 
     if (!optsArgs.empty() && optsArgs[0].isStruct()) {
         const Value &opts = optsArgs[0];
-        if (opts.hasField("Sheet") && !opts.field("Sheet").toString().empty())
-            sheetName = opts.field("Sheet").toString();
-        if (opts.hasField("SheetNum") && opts.field("SheetNum").isNumeric())
-            sheetNum = keel::as<keel::i32>(opts.field("SheetNum").toScalar());
-        if (opts.hasField("PreserveVariableNames") && opts.field("PreserveVariableNames").toBool())
+        if (structs::hasField(opts, "Sheet") && !structs::field(opts, "Sheet").toString().empty())
+            sheetName = structs::field(opts, "Sheet").toString();
+        if (structs::hasField(opts, "SheetNum") && structs::field(opts, "SheetNum").isNumeric())
+            sheetNum = keel::as<keel::i32>(structs::field(opts, "SheetNum").toScalar());
+        if (structs::hasField(opts, "PreserveVariableNames") && structs::field(opts, "PreserveVariableNames").toBool())
             preserveNames = true;
-        if (opts.hasField("VariableNamingRule")
-            && opts.field("VariableNamingRule").toString().equals_ignore_ascii_case("preserve"))
+        if (structs::hasField(opts, "VariableNamingRule")
+            && structs::field(opts, "VariableNamingRule").toString().equals_ignore_ascii_case("preserve"))
             preserveNames = true;
-        if (opts.hasField("TreatAsMissing") && !opts.field("TreatAsMissing").isEmpty())
-            treatAsMissing = TablePayload::extractNames(opts.field("TreatAsMissing"), "readtable", "TreatAsMissing", alloc);
+        if (structs::hasField(opts, "TreatAsMissing") && !structs::field(opts, "TreatAsMissing").isEmpty())
+            treatAsMissing = TablePayload::extractNames(structs::field(opts, "TreatAsMissing"), "readtable", "TreatAsMissing", alloc);
         kvStart = 1u;
     }
     argcheck::ArgParser parser(optsArgs.slice(kvStart), "readtable", 2u + kvStart);
