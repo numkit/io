@@ -17,6 +17,7 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::io {
 
@@ -110,10 +111,10 @@ Value mergeCollectRun(keel::ArrayRef<Value> cols, ColKind kind, keel::Allocator 
     const keel::usize nrows = cols[0].dims().rows();
     const keel::usize ncols = cols.size();
     if (kind == ColKind::CellStr) {
-        Value out = Value::cell(nrows, ncols, mr);
+        Value out = cells::create(nrows, ncols, mr);
         for (keel::usize c = 0u; c < ncols; ++c) {
             for (keel::usize r = 0u; r < nrows; ++r)
-                out.cellAt(c * nrows + r) = cols[c].cellAt(r);
+                cells::atMut(out, c * nrows + r) = cells::at(cols[c], r);
         }
         return out;
     }
@@ -186,7 +187,7 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
             } else if (val.isCell()) {
                 opts.delimiters.clear();
                 for (keel::usize i = 0u; i < val.numel(); ++i) {
-                    const Value &d = val.cellAt(i);
+                    const Value &d = cells::at(val, i);
                     if (d.isText()) opts.delimiters.append(d.toString().as_ref());
                 }
             } else {
@@ -210,7 +211,7 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
                 opts.treatAsEmpty.push_back(keel::String::from(val.toString().as_ref(), scratch.allocator()));
             } else if (val.isCell()) {
                 for (keel::usize i = 0u; i < val.numel(); ++i) {
-                    const Value &e = val.cellAt(i);
+                    const Value &e = cells::at(val, i);
                     if (e.isText())
                         opts.treatAsEmpty.push_back(keel::String::from(e.toString().as_ref(), scratch.allocator()));
                 }
@@ -463,9 +464,9 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
         colKinds.push_back(ck);
         if (ck == ColKind::CellStr) {
             const keel::usize k = strCols[i].size();
-            Value inner = Value::cell(k, 1u, mr);
+            Value inner = cells::create(k, 1u, mr);
             for (keel::usize j = 0u; j < k; ++j)
-                inner.cellAt(j) = Value::fromString(strCols[i][j], mr);
+                cells::atMut(inner, j) = Value::fromString(strCols[i][j], mr);
             rawCols.push_back(keel::move(inner));
         } else {
             const keel::usize k = numCols[i].size();
@@ -489,9 +490,9 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
 
     Value result;
     if (!opts.collectOutput || rawCols.empty()) {
-        result = Value::cell(1u, rawCols.size(), mr);
+        result = cells::create(1u, rawCols.size(), mr);
         for (keel::usize i = 0u; i < rawCols.size(); ++i)
-            result.cellAt(i) = keel::move(rawCols[i]);
+            cells::atMut(result, i) = keel::move(rawCols[i]);
     } else {
         keel::Array<Value> merged(scratch.allocator());
         keel::usize i = 0u;
@@ -503,9 +504,9 @@ void textscan(const Value &src, const Value &fmt, keel::ArrayRef<Value> optsArgs
                 keel::ArrayRef<Value>(rawCols.data() + i, j - i), colKinds[i], mr));
             i = j;
         }
-        result = Value::cell(1u, merged.size(), mr);
+        result = cells::create(1u, merged.size(), mr);
         for (keel::usize k = 0u; k < merged.size(); ++k)
-            result.cellAt(k) = keel::move(merged[k]);
+            cells::atMut(result, k) = keel::move(merged[k]);
     }
     if (!outs.empty())
         outs[0] = keel::move(result);
@@ -554,7 +555,7 @@ void textread(const Value &filename, const Value &fmt, keel::ArrayRef<Value> opt
         throw Error(keel::format("textread: requested {} outputs, but format specifies only {}", want, nCols),
                     0, 0, "textread", "", "nk:textread:tooManyOutputs");
     for (keel::usize i = 0u; i < want && i < outs.size(); ++i) {
-        Value col = cellOut.cellAt(i);
+        Value col = cells::at(cellOut, i);
         if (col.isNumeric() && !col.isComplex()
             && col.type() != ValueType::DOUBLE && col.type() != ValueType::SINGLE) {
             Value dbl = Value::forDims(col.dims(), ValueType::DOUBLE, mr);

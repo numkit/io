@@ -15,6 +15,8 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::io {
 
@@ -25,7 +27,7 @@ void encodeValue(const Value &v, keel::json::Writer &w, bool convertInfAndNaN)
     if (v.type() == ValueType::STRING && v.numel() != 1u) {
         w.begin_array();
         for (keel::usize i = 0u; i < v.numel(); ++i)
-            w.string_value(v.stringElemRef(i));
+            w.string_value(strings::elemRef(v, i));
         w.end_array();
         return;
     }
@@ -40,7 +42,7 @@ void encodeValue(const Value &v, keel::json::Writer &w, bool convertInfAndNaN)
     if (v.isCell()) {
         w.begin_array();
         for (keel::usize i = 0u; i < v.numel(); ++i)
-            encodeValue(v.cellAt(i), w, convertInfAndNaN);
+            encodeValue(cells::at(v, i), w, convertInfAndNaN);
         w.end_array();
         return;
     }
@@ -243,9 +245,9 @@ Value decodeJsonView(keel::json::ValueView view, keel::Allocator *mr)
             }
         }
 
-        Value cell = Value::cell(elems.size(), 1u, mr);
+        Value cell = cells::create(elems.size(), 1u, mr);
         for (keel::usize i = 0u; i < elems.size(); ++i)
-            cell.cellAt(i) = keel::move(elems[i]);
+            cells::atMut(cell, i) = keel::move(elems[i]);
         return cell;
     }
     }

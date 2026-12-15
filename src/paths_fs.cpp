@@ -24,6 +24,8 @@
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::io {
 
@@ -173,7 +175,7 @@ Value checkFsKind(const Value &arg, const FsContext *fs, FileStat::Kind want, ke
     if (arg.type() == ValueType::STRING) {
         Value res = Value::matrix(arg.dims().rows(), arg.dims().cols(), ValueType::LOGICAL, mr);
         for (keel::usize i = 0u; i < arg.numel(); ++i)
-            res.logicalDataMut()[i] = checkOne(arg.stringElemRef(i)) ? 1u : 0u;
+            res.logicalDataMut()[i] = checkOne(strings::elemRef(arg, i)) ? 1u : 0u;
         return res;
     }
     if (arg.isText()) {
@@ -182,7 +184,7 @@ Value checkFsKind(const Value &arg, const FsContext *fs, FileStat::Kind want, ke
     if (arg.isCell()) {
         Value res = Value::matrix(arg.dims().rows(), arg.dims().cols(), ValueType::LOGICAL, mr);
         for (keel::usize i = 0u; i < arg.numel(); ++i)
-            res.logicalDataMut()[i] = checkOne(arg.cellAt(i).toString().as_ref()) ? 1u : 0u;
+            res.logicalDataMut()[i] = checkOne(cells::at(arg, i).toString().as_ref()) ? 1u : 0u;
         return res;
     }
     return Value::logicalScalar(false, mr);
@@ -304,22 +306,22 @@ void fileparts(const Value &path, keel::MutArrayRef<Value> outs, keel::Allocator
     if (path.type() == ValueType::STRING) {
         if (path.numel() == 1u) {
             keel::StringRef folder, name, ext;
-            splitFileparts(path.stringElemRef(0u), folder, name, ext);
-            if (!outs.empty()) outs[0] = Value::stringScalar(folder, mr);
-            if (outs.size() > 1u) outs[1] = Value::stringScalar(name, mr);
-            if (outs.size() > 2u) outs[2] = Value::stringScalar(ext, mr);
+            splitFileparts(strings::elemRef(path, 0u), folder, name, ext);
+            if (!outs.empty()) outs[0] = strings::scalar(folder, mr);
+            if (outs.size() > 1u) outs[1] = strings::scalar(name, mr);
+            if (outs.size() > 2u) outs[2] = strings::scalar(ext, mr);
             return;
         }
         const auto &d = path.dims();
-        Value outF = Value::stringArray(d.rows(), d.cols(), mr);
-        Value outN = (outs.size() > 1u) ? Value::stringArray(d.rows(), d.cols(), mr) : Value();
-        Value outE = (outs.size() > 2u) ? Value::stringArray(d.rows(), d.cols(), mr) : Value();
+        Value outF = strings::array(d.rows(), d.cols(), mr);
+        Value outN = (outs.size() > 1u) ? strings::array(d.rows(), d.cols(), mr) : Value();
+        Value outE = (outs.size() > 2u) ? strings::array(d.rows(), d.cols(), mr) : Value();
         for (keel::usize i = 0u; i < path.numel(); ++i) {
             keel::StringRef folder, name, ext;
-            splitFileparts(path.stringElemRef(i), folder, name, ext);
-            outF.stringElemSet(i, folder);
-            if (outs.size() > 1u) outN.stringElemSet(i, name);
-            if (outs.size() > 2u) outE.stringElemSet(i, ext);
+            splitFileparts(strings::elemRef(path, i), folder, name, ext);
+            strings::elemSet(outF, i, folder);
+            if (outs.size() > 1u) strings::elemSet(outN, i, name);
+            if (outs.size() > 2u) strings::elemSet(outE, i, ext);
         }
         if (!outs.empty()) outs[0] = keel::move(outF);
         if (outs.size() > 1u) outs[1] = keel::move(outN);
@@ -554,7 +556,7 @@ Value io_fullfile(keel::ArrayRef<Value> opts, keel::Allocator *mr)
         } else if (a.isCell()) {
             anyCell = true;
             if (a.numel() == 0u)
-                return Value::cell(a.dims().rows(), a.dims().cols(), mr);
+                return cells::create(a.dims().rows(), a.dims().cols(), mr);
             if (hasShape && (a.dims().rows() != outRows || a.dims().cols() != outCols))
                 throw Error("fullfile: incompatible cell dimensions", 0, 0, "fullfile", "", "nk:fullfile:badDim");
             outRows = a.dims().rows();
@@ -575,12 +577,12 @@ Value io_fullfile(keel::ArrayRef<Value> opts, keel::Allocator *mr)
         refs.reserve(opts.size());
         for (const auto &a : opts) {
             if (a.isCell()) {
-                const Value &el = (a.numel() == 1u) ? a.cellAt(0u) : a.cellAt(idx);
+                const Value &el = (a.numel() == 1u) ? cells::at(a, 0u) : cells::at(a, idx);
                 if (!el.isText())
                     throw Error("fullfile: cell elements must be text", 0, 0, "fullfile", "", "nk:fullfile:badArg");
                 owned.push_back(el.toString());
             } else if (a.type() == ValueType::STRING && a.numel() > 1u) {
-                owned.push_back(keel::String::from(a.stringElemRef(idx), scratch.allocator()));
+                owned.push_back(keel::String::from(strings::elemRef(a, idx), scratch.allocator()));
             } else {
                 owned.push_back(a.toString());
             }
@@ -593,21 +595,21 @@ Value io_fullfile(keel::ArrayRef<Value> opts, keel::Allocator *mr)
         return charValue(mr, buildAt(0u).as_ref());
     if (!anyCell && anyString) {
         if (nOut == 1u)
-            return Value::stringScalar(buildAt(0u).as_ref(), mr);
-        Value out = Value::stringArray(outRows, outCols, mr);
+            return strings::scalar(buildAt(0u).as_ref(), mr);
+        Value out = strings::array(outRows, outCols, mr);
         for (keel::usize i = 0u; i < nOut; ++i)
-            out.stringElemSet(i, buildAt(i).as_ref());
+            strings::elemSet(out, i, buildAt(i).as_ref());
         return out;
     }
     if (anyString) {
-        Value out = Value::stringArray(outRows, outCols, mr);
+        Value out = strings::array(outRows, outCols, mr);
         for (keel::usize i = 0u; i < nOut; ++i)
-            out.stringElemSet(i, buildAt(i).as_ref());
+            strings::elemSet(out, i, buildAt(i).as_ref());
         return out;
     }
-    Value out = Value::cell(outRows, outCols, mr);
+    Value out = cells::create(outRows, outCols, mr);
     for (keel::usize i = 0u; i < nOut; ++i)
-        out.cellAt(i) = charValue(mr, buildAt(i).as_ref());
+        cells::atMut(out, i) = charValue(mr, buildAt(i).as_ref());
     return out;
 }
 

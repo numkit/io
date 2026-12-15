@@ -16,6 +16,8 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::io {
 
@@ -171,9 +173,9 @@ Value readlines(keel::StringRef filename, keel::ArrayRef<Value> opts, FsContext 
         }
         kept.push_back(line);
     }
-    auto out = Value::stringArray(kept.size(), 1u, mr);
+    auto out = strings::array(kept.size(), 1u, mr);
     for (keel::usize i = 0u; i < kept.size(); ++i)
-        out.stringElemSet(i, kept[i]);
+        strings::elemSet(out, i, kept[i]);
     return out;
 }
 
@@ -215,12 +217,12 @@ void writelines(const Value &lines, keel::StringRef filename, keel::ArrayRef<Val
     keel::Array<keel::String> items(scratch.allocator());
     if (lines.type() == ValueType::STRING && lines.numel() != 1u) {
         for (keel::usize i = 0u; i < lines.numel(); ++i)
-            items.push_back(keel::String::from(lines.stringElemRef(i), scratch.allocator()));
+            items.push_back(keel::String::from(strings::elemRef(lines, i), scratch.allocator()));
     } else if (lines.isText()) {
         items.push_back(lines.toString());
     } else if (lines.isCell()) {
         for (keel::usize i = 0u; i < lines.numel(); ++i) {
-            const Value &cell = lines.cellAt(i);
+            const Value &cell = cells::at(lines, i);
             if (!cell.isText()) {
                 throw Error("writelines: each cell element must be a string",
                             0, 0, "writelines", "", "nk:writelines:badCell");

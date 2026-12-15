@@ -19,6 +19,7 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace numkit::io {
 
@@ -50,9 +51,9 @@ keel::String encodeQueryPairs(const Value &cell)
     const keel::usize pairs = cell.numel() / 2u;
     for (keel::usize k = 0u; k < pairs; ++k) {
         if (!q.empty()) q.push_back('&');
-        q.append(urlPercentEncode(cell.cellAt(2u * k).toString().as_ref()).as_ref());
+        q.append(urlPercentEncode(cells::at(cell, 2u * k).toString().as_ref()).as_ref());
         q.push_back('=');
-        q.append(urlPercentEncode(cell.cellAt(2u * k + 1u).toString().as_ref()).as_ref());
+        q.append(urlPercentEncode(cells::at(cell, 2u * k + 1u).toString().as_ref()).as_ref());
     }
     return q;
 }
@@ -105,8 +106,8 @@ void applyWebOptions(const Value &opts, keel::http::HttpRequest &req, keel::Stri
         if (cols == 2u) {
             for (keel::usize r = 0u; r < rows; ++r) {
                 keel::http::HttpHeader hdr;
-                hdr.name = hf.cellAt(r).toString();
-                hdr.value = hf.cellAt(rows + r).toString();
+                hdr.name = cells::at(hf, r).toString();
+                hdr.value = cells::at(hf, rows + r).toString();
                 req.headers.push_back(keel::move(hdr));
             }
         }
@@ -129,7 +130,7 @@ Value weboptions(keel::ArrayRef<Value> optsArgs, keel::Allocator *mr)
     opts.field("MediaType") = Value::fromString("auto", mr);
     opts.field("RequestMethod") = Value::fromString("auto", mr);
     opts.field("ArrayFormat") = Value::fromString("csv", mr);
-    opts.field("HeaderFields") = Value::cell(0u, 0u, mr);
+    opts.field("HeaderFields") = cells::create(0u, 0u, mr);
     opts.field("CertificateFilename") = Value::fromString("default", mr);
     argcheck::ArgParser parser(optsArgs, "weboptions", 1u);
     parser.forEachRawNvPair(

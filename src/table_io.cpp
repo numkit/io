@@ -29,6 +29,8 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/table_payload.hpp>
 #include <numkit/value/value_type.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::io {
 
@@ -43,11 +45,11 @@ keel::String formatTableCellLocal(const Value &col, keel::usize row)
     if (col.isCell()) {
         if (nc > 1u)
             return keel::format("{{1x{} cell}}", nc);
-        const Value &el = col.cellAt(row);
+        const Value &el = cells::at(col, row);
         if (el.type() == ValueType::CHAR)
             return keel::format("'{}'", el.toString());
         if (el.type() == ValueType::STRING && el.numel() == 1u)
-            return keel::format("\"{}\"", el.stringElem(0u));
+            return keel::format("\"{}\"", strings::elem(el, 0u));
         if (el.isScalar() && (el.isNumeric() || el.isLogical())) {
             if (el.isLogical())
                 return keel::String::from(el.toBool() ? "true" : "false");
@@ -57,7 +59,7 @@ keel::String formatTableCellLocal(const Value &col, keel::usize row)
     }
     if (col.type() == ValueType::STRING) {
         if (nc == 1u)
-            return keel::format("\"{}\"", col.stringElem(row));
+            return keel::format("\"{}\"", strings::elem(col, row));
         return keel::format("{}-D string", nc);
     }
     if (col.type() == ValueType::CHAR) {
@@ -183,9 +185,9 @@ keel::String makeUniqueVarName(const keel::Array<keel::String> &existing,
 keel::String extractExportText(const Value &col, keel::usize row, keel::Allocator *alloc)
 {
     if (col.type() == ValueType::STRING)
-        return keel::String::from(col.stringElem(row).as_ref(), alloc);
+        return keel::String::from(strings::elem(col, row).as_ref(), alloc);
     if (col.isCell()) {
-        const Value &el = col.cellAt(row);
+        const Value &el = cells::at(col, row);
         if (el.isText())
             return el.toString(alloc);
         if (el.isNumeric() && el.isScalar() && !keel::is_nan(el.toScalar()))
@@ -228,16 +230,16 @@ Value detectImportOptions(const Value &filename, keel::ArrayRef<Value> optsArgs,
                 varNames, grid.cells[0][c].text.as_ref(), c, preserveNames, alloc));
         }
     }
-    Value vnCell = Value::cell(1u, varNames.size(), mr);
-    Value vtCell = Value::cell(1u, varNames.size(), mr);
+    Value vnCell = cells::create(1u, varNames.size(), mr);
+    Value vtCell = cells::create(1u, varNames.size(), mr);
     for (keel::usize c = 0u; c < varNames.size(); ++c) {
-        vnCell.cellAt(c) = Value::fromString(varNames[c], mr);
-        vtCell.cellAt(c) = Value::fromString("double", mr);
+        cells::atMut(vnCell, c) = Value::fromString(varNames[c], mr);
+        cells::atMut(vtCell, c) = Value::fromString("double", mr);
     }
-    Value vnOrigCell = Value::cell(1u, grid.rows > 0u ? grid.cols : 0u, mr);
+    Value vnOrigCell = cells::create(1u, grid.rows > 0u ? grid.cols : 0u, mr);
     if (grid.rows > 0u) {
         for (keel::usize c = 0u; c < grid.cols; ++c)
-            vnOrigCell.cellAt(c) = Value::fromString(grid.cells[0][c].text, mr);
+            cells::atMut(vnOrigCell, c) = Value::fromString(grid.cells[0][c].text, mr);
     }
     Value opts = Value::structure(mr);
     opts.field("VariableNames") = vnCell;
@@ -248,7 +250,7 @@ Value detectImportOptions(const Value &filename, keel::ArrayRef<Value> optsArgs,
     opts.field("SheetNum") = Value::scalar(keel::as<keel::f64>(sheetNum), mr);
     opts.field("PreserveVariableNames") = Value::logicalScalar(preserveNames, mr);
     opts.field("VariableNamingRule") = Value::fromString(preserveNames ? "preserve" : "modify", mr);
-    opts.field("TreatAsMissing") = Value::cell(0u, 0u, mr);
+    opts.field("TreatAsMissing") = cells::create(0u, 0u, mr);
     return opts;
 }
 
@@ -262,9 +264,9 @@ Value setvaropts(const Value &optsIn, keel::ArrayRef<Value> optsArgs, keel::Allo
     parser.forEachRawNvPair([&](keel::StringRef k, const Value &val) {
         if (k.equals_ignore_ascii_case("TreatAsMissing")) {
             auto tokens = TablePayload::extractNames(val, "setvaropts", "TreatAsMissing");
-            Value c = Value::cell(1u, tokens.size(), mr);
+            Value c = cells::create(1u, tokens.size(), mr);
             for (keel::usize j = 0u; j < tokens.size(); ++j)
-                c.cellAt(j) = Value::fromString(tokens[j], mr);
+                cells::atMut(c, j) = Value::fromString(tokens[j], mr);
             opts.field("TreatAsMissing") = keel::move(c);
         }
     });
@@ -381,9 +383,9 @@ Value readtable(const Value &filename, keel::ArrayRef<Value> optsArgs,
             }
             p->cols.push_back(keel::move(col));
         } else {
-            Value col = Value::cell(nrows, 1u, mr);
+            Value col = cells::create(nrows, 1u, mr);
             for (keel::usize r = dataStart; r < maxR; ++r)
-                col.cellAt(r - dataStart) = Value::fromString(grid.cells[r][c].text, mr);
+                cells::atMut(col, r - dataStart) = Value::fromString(grid.cells[r][c].text, mr);
             p->cols.push_back(keel::move(col));
         }
     }
@@ -533,32 +535,32 @@ void xlsread(const Value &filename, keel::ArrayRef<Value> optsArgs,
         }
     }
     if (outs.size() >= 2u) {
-        Value txt = Value::cell(maxR, maxC, mr);
+        Value txt = cells::create(maxR, maxC, mr);
         for (keel::usize c = 0u; c < maxC; ++c) {
             for (keel::usize r = 0u; r < maxR; ++r) {
                 keel::f64 d = 0.0;
                 const auto &cell = grid.cells[r][c];
                 const bool isNum = cell.present && !cell.is_string
                                 && tryParseCellDouble(cell.text.as_ref(), d);
-                txt.cellAt(c * maxR + r) = Value::fromString(
+                cells::atMut(txt, c * maxR + r) = Value::fromString(
                     (cell.present && !isNum) ? cell.text.as_ref() : keel::StringRef(""), mr);
             }
         }
         outs[1] = keel::move(txt);
     }
     if (outs.size() >= 3u) {
-        Value rawOut = Value::cell(maxR, maxC, mr);
+        Value rawOut = cells::create(maxR, maxC, mr);
         const keel::f64 nan = keel::Limits<keel::f64>::quiet_nan();
         for (keel::usize c = 0u; c < maxC; ++c) {
             for (keel::usize r = 0u; r < maxR; ++r) {
                 const auto &cell = grid.cells[r][c];
                 keel::f64 d = 0.0;
                 if (!cell.present || cell.text.empty())
-                    rawOut.cellAt(c * maxR + r) = Value::scalar(nan, mr);
+                    cells::atMut(rawOut, c * maxR + r) = Value::scalar(nan, mr);
                 else if (!cell.is_string && tryParseCellDouble(cell.text.as_ref(), d))
-                    rawOut.cellAt(c * maxR + r) = Value::scalar(d, mr);
+                    cells::atMut(rawOut, c * maxR + r) = Value::scalar(d, mr);
                 else
-                    rawOut.cellAt(c * maxR + r) = Value::fromString(cell.text, mr);
+                    cells::atMut(rawOut, c * maxR + r) = Value::fromString(cell.text, mr);
             }
         }
         outs[2] = keel::move(rawOut);

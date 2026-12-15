@@ -14,6 +14,7 @@
 
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::io::detail {
 
@@ -55,7 +56,7 @@ bool extractScalarTextArg(const Value &v, keel::String &out)
         return false;
     if (v.type() == ValueType::STRING) {
         if (v.numel() != 1u) return false;
-        out = v.stringElem(0u);
+        out = numkit::strings::elem(v, 0u);
         return true;
     }
     out = v.toString();

@@ -15,6 +15,7 @@
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/cell_ops.hpp>
 
 namespace {
 
@@ -340,9 +341,9 @@ TEST_F(IoFixture, JsonEncodeDecodeRoundTrip)
 TEST_F(IoFixture, TextscanAndTextread)
 {
     const keel::String tpath = tmp.join("scan.txt");
-    Value lines = Value::cell(2u, 1u);
-    lines.cellAt(0u) = Value::fromString("x 1.5");
-    lines.cellAt(1u) = Value::fromString("y 2.5");
+    Value lines = cells::create(2u, 1u);
+    cells::atMut(lines, 0u) = Value::fromString("x 1.5");
+    cells::atMut(lines, 1u) = Value::fromString("y 2.5");
     io::writelines(lines, tpath.as_ref(), &ctx.fsContext());
 
     Value trArgs[2] = {Value::fromString(tpath.as_ref()), Value::fromString("%s %f")};
@@ -350,7 +351,7 @@ TEST_F(IoFixture, TextscanAndTextread)
     ctx.invoke("", "textread", trArgs, 2u, keel::MutArrayRef<Value>(trOuts, 2u));
     ASSERT_TRUE(trOuts[0].isCell());
     ASSERT_EQ(trOuts[0].numel(), 2u);
-    EXPECT_EQ(trOuts[0].cellAt(0u).toString(), "x");
+    EXPECT_EQ(cells::at(trOuts[0], 0u).toString(), "x");
     EXPECT_DOUBLE_EQ(trOuts[1].doubleData()[1], 2.5);
 }
 
@@ -360,8 +361,8 @@ TEST_F(IoFixture, GzipAndZipRoundTrip)
     const keel::String outDir = tmp.join("out");
     (void)keel::fs_create_dirs(outDir.as_ref());
 
-    Value lines = Value::cell(1u, 1u);
-    lines.cellAt(0u) = Value::fromString("hello compression");
+    Value lines = cells::create(1u, 1u);
+    cells::atMut(lines, 0u) = Value::fromString("hello compression");
     io::writelines(lines, srcPath.as_ref(), &ctx.fsContext());
 
     Value gzList;
@@ -373,11 +374,11 @@ TEST_F(IoFixture, GzipAndZipRoundTrip)
     const keel::String unzDir = tmp.join("unz");
     (void)keel::fs_create_dirs(unzDir.as_ref());
     Value gunzList;
-    io::gunzip(gzList.cellAt(0u), Value::fromString(unzDir.as_ref()),
+    io::gunzip(cells::at(gzList, 0u), Value::fromString(unzDir.as_ref()),
                &ctx.fsContext(), keel::MutArrayRef<Value>(&gunzList, 1u));
     ASSERT_TRUE(gunzList.isCell());
     ASSERT_EQ(gunzList.numel(), 1u);
-    Value restored = io::fileread(gunzList.cellAt(0u).toString().as_ref(), &ctx.fsContext());
+    Value restored = io::fileread(cells::at(gunzList, 0u).toString().as_ref(), &ctx.fsContext());
     EXPECT_NE(restored.toString().as_ref().find("hello compression"), keel::kInvalidIndex);
 
     const keel::String zipPath = tmp.join("pack.zip");
@@ -432,10 +433,10 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
     EXPECT_EQ(wo.field("ContentType").toString(), "json");
 
     const keel::String csvPath = tmp.join("tbl.csv");
-    Value lines = Value::cell(3u, 1u);
-    lines.cellAt(0u) = Value::fromString("Name,Score");
-    lines.cellAt(1u) = Value::fromString("Alice,95");
-    lines.cellAt(2u) = Value::fromString("Bob,NA");
+    Value lines = cells::create(3u, 1u);
+    cells::atMut(lines, 0u) = Value::fromString("Name,Score");
+    cells::atMut(lines, 1u) = Value::fromString("Alice,95");
+    cells::atMut(lines, 2u) = Value::fromString("Bob,NA");
     io::writelines(lines, csvPath.as_ref(), &ctx.fsContext());
 
     Value opts = io::detectImportOptions(Value::fromString(csvPath.as_ref()), {}, &ctx.fsContext());
@@ -474,8 +475,8 @@ TEST_F(IoFixture, WebOptionsAndTableIo)
     EXPECT_DOUBLE_EQ(xNum.doubleData()[0], 95.0);
     ASSERT_TRUE(xTxt.isCell());
     ASSERT_TRUE(xRaw.isCell());
-    EXPECT_EQ(xTxt.cellAt(0u).toString(), "Name");
-    EXPECT_EQ(xRaw.cellAt(0u).toString(), "Name");
+    EXPECT_EQ(cells::at(xTxt, 0u).toString(), "Name");
+    EXPECT_EQ(cells::at(xRaw, 0u).toString(), "Name");
 }
 
 } // namespace

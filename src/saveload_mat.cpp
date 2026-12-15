@@ -23,6 +23,8 @@
 #include <numkit/value/coercions.hpp>
 #include <numkit/value/subscripts.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::io {
 
@@ -40,11 +42,11 @@ Value createComplexMatrix(const Dims &dims, keel::Allocator *mr)
 
 Value createCell(const Dims &dims, keel::Allocator *mr)
 {
-    if (dims.ndims() <= 2) return Value::cell(dims.rows(), dims.cols(), mr);
-    if (dims.ndims() == 3) return Value::cell3D(dims.dim(0), dims.dim(1), dims.dim(2), mr);
+    if (dims.ndims() <= 2) return cells::create(dims.rows(), dims.cols(), mr);
+    if (dims.ndims() == 3) return cells::create3D(dims.dim(0), dims.dim(1), dims.dim(2), mr);
     keel::usize d[Dims::kMaxRank];
     for (keel::i32 i = 0; i < dims.ndims(); ++i) d[i] = dims.dim(i);
-    return Value::cellND(d, dims.ndims(), mr);
+    return cells::createND(d, dims.ndims(), mr);
 }
 
 keel::matfile::MatClass valueTypeToMatClass(ValueType vt) noexcept
@@ -101,10 +103,10 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
         keel::matfile::MatArray miss = keel::matfile::MatArray::make_dense(
             keel::matfile::MatClass::Logical, dRef, false, alloc);
         for (keel::usize i = 0u; i < v.numel(); ++i) {
-            const bool m = v.stringIsMissing(i);
+            const bool m = strings::isMissing(v, i);
             miss.data[i] = m ? keel::u8{1u} : keel::u8{0u};
             *chars.cell_mut(i) = keel::matfile::MatArray::from_string(
-                m ? keel::StringRef("") : v.stringElemRef(i), alloc);
+                m ? keel::StringRef("") : strings::elemRef(v, i), alloc);
         }
         *obj.field_mut(0u, 0u) = keel::move(chars);
         *obj.field_mut(0u, 1u) = keel::move(miss);
@@ -129,7 +131,7 @@ keel::matfile::MatArray valueToMatArray(const Value &v, keel::Allocator *alloc)
     if (v.type() == ValueType::CELL) {
         keel::matfile::MatArray cell = keel::matfile::MatArray::make_cell(dimsRef, alloc);
         for (keel::usize i = 0u; i < numElems; ++i) {
-            *cell.cell_mut(i) = valueToMatArray(v.cellAt(i), alloc);
+            *cell.cell_mut(i) = valueToMatArray(cells::at(v, i), alloc);
         }
         return cell;
     }
@@ -262,7 +264,7 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
         Value result = createCell(shape, mr);
         for (keel::usize i = 0u; i < numElems; ++i) {
             if (auto c = arr.cell(i)) {
-                result.cellAt(i) = matArrayToValue(*c, mr);
+                cells::atMut(result, i) = matArrayToValue(*c, mr);
             }
         }
         return result;
@@ -305,12 +307,12 @@ Value matArrayToValue(const keel::matfile::MatArray &arr, keel::Allocator *mr)
                 keel::usize cd[Dims::kMaxRank];
                 for (keel::i32 i = 0; i < cNd; ++i)
                     cd[i] = (keel::as<keel::usize>(i) < cArr.rank()) ? cArr.dims[keel::as<keel::usize>(i)] : keel::usize{1u};
-                Value out = Value::stringArrayND(cd, cNd, mr);
+                Value out = strings::arrayND(cd, cNd, mr);
                 for (keel::usize i = 0u; i < out.numel(); ++i) {
                     if (missOpt && i < missOpt->data.size() && missOpt->data[i] != 0u)
-                        out.stringSetMissing(i);
+                        strings::setMissing(out, i);
                     else if (auto ce = cArr.cell(i))
-                        out.stringElemSet(i, matArrayToValue(*ce, mr).asStringRef());
+                        strings::elemSet(out, i, matArrayToValue(*ce, mr).asStringRef());
                 }
                 return out;
             }

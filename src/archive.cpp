@@ -15,6 +15,8 @@
 
 #include <numkit/sys/vfs.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/cell_ops.hpp>
+#include <numkit/value/string_ops.hpp>
 
 namespace numkit::io {
 
@@ -25,7 +27,7 @@ keel::Array<keel::String> extractPathList(const Value &v, keel::StringRef fnName
     keel::Array<keel::String> out;
     if (v.type() == ValueType::STRING) {
         for (keel::usize i = 0u; i < v.numel(); ++i)
-            out.push_back(keel::String::from(v.stringElemRef(i)));
+            out.push_back(keel::String::from(strings::elemRef(v, i)));
         return out;
     }
     if (v.isText()) {
@@ -34,7 +36,7 @@ keel::Array<keel::String> extractPathList(const Value &v, keel::StringRef fnName
     }
     if (v.isCell()) {
         for (keel::usize i = 0u; i < v.numel(); ++i) {
-            const Value &el = v.cellAt(i);
+            const Value &el = cells::at(v, i);
             if (!el.isText()) {
                 throw Error(keel::format("{}: file list elements must be character vectors or strings", fnName),
                             0, 0, fnName, "", keel::format("nk:{}:invalidFileList", fnName));
@@ -49,9 +51,9 @@ keel::Array<keel::String> extractPathList(const Value &v, keel::StringRef fnName
 
 Value makeCellStrList(const keel::Array<keel::String> &items, keel::Allocator *mr)
 {
-    Value cell = Value::cell(1u, items.size(), mr);
+    Value cell = cells::create(1u, items.size(), mr);
     for (keel::usize i = 0u; i < items.size(); ++i)
-        cell.cellAt(i) = Value::fromString(items[i].as_ref(), mr);
+        cells::atMut(cell, i) = Value::fromString(items[i].as_ref(), mr);
     return cell;
 }
 
