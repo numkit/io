@@ -127,7 +127,7 @@ keel::Optional<PrecisionInfo> parsePrecision(keel::StringRef raw)
     return PrecisionInfo{srcTok->kind, srcTok->bytes, srcTok->type, outType, blockCount};
 }
 
-bool parseEndian(keel::StringRef raw, const char *fn)
+bool parseEndian(keel::StringRef raw, keel::StringRef fn)
 {
     if (raw.is_one_of_ignore_ascii_case({"b", "ieee-be", "ieee-be.l64"}))
         return true;
@@ -141,7 +141,7 @@ void byteSwap(char *p, keel::usize n) noexcept
     keel::reverse(p, p + n);
 }
 
-FsContext::OpenFile *requireReadFid(FsContext &fs, const Value &fidVal, const char *fn)
+FsContext::OpenFile *requireReadFid(FsContext &fs, const Value &fidVal, keel::StringRef fn)
 {
     if (!fidVal.isScalar())
         throw Error(keel::format("{}: file identifier required", fn));
@@ -453,7 +453,7 @@ void fread(const Value &fid, keel::ArrayRef<Value> opts, FsContext *fs,
                     : Value::matrix(outRows, outCols, outType, mr);
 
     if (n > 0u) {
-        const char *bufBase = f->buffer.data() + f->cursor;
+        const keel::u8 *bufBase = reinterpret_cast<const keel::u8 *>(f->buffer.data() + f->cursor);
         if (skip == 0u && (!be || bsize == 1u) && outType == srcType) {
             auto dstBytes = out.byteViewMut();
             keel::mem_copy(dstBytes.data(), bufBase, n * bsize);

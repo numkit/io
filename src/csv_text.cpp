@@ -32,7 +32,7 @@ namespace numkit::io {
 
 namespace detail {
 
-keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const char *fnName)
+keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef fnName)
 {
     FsContext::ResolvedPath resolved{};
     try {
@@ -53,7 +53,7 @@ keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const
 }
 
 void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content,
-                   const char *fnName, bool appendMode)
+                   keel::StringRef fnName, bool appendMode)
 {
     FsContext::ResolvedPath resolved{};
     try {
@@ -80,7 +80,7 @@ void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRe
 }
 
 Value readMatrixCsvValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
-                         const char *fnName, keel::Allocator *mr)
+                         keel::StringRef fnName, keel::Allocator *mr)
 {
     auto res = keel::csv::read_matrix(content, opts, mr);
     if (!res.is_ok()) {
@@ -100,18 +100,18 @@ Value readMatrixCsvValue(keel::StringRef content, const keel::csv::MatrixReadOpt
 namespace {
 
 Value readMatrixValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
-                      const char *fnName, keel::Allocator *mr)
+                      keel::StringRef fnName, keel::Allocator *mr)
 {
     return detail::readMatrixCsvValue(content, opts, fnName, mr);
 }
 
-keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const char *fnName)
+keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef fnName)
 {
     return detail::slurpFileLocal(fs, filename, fnName);
 }
 
 void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content,
-                   const char *fnName, bool appendMode = false)
+                   keel::StringRef fnName, bool appendMode = false)
 {
     detail::spitFileLocal(fs, filename, content, fnName, appendMode);
 }

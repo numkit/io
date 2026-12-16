@@ -249,7 +249,7 @@ void zip(const Value &zipfile, const Value &files, const Value &rootfolder,
                     0, 0, "zip", "", "nk:zip:writeFailed");
     }
     ensureParentDirs(*outRes.fs, outRes.path.as_ref());
-    const keel::StringRef outView(reinterpret_cast<const char *>(archive.data()), archive.size());
+    const keel::StringRef outView = keel::StringRef(reinterpret_cast<const char *>(archive.data()), archive.size());
     try {
         outRes.fs->writeFileBytes(outRes.path.as_ref(), outView);
     } catch (const keel::Exception &e) {
@@ -330,7 +330,7 @@ void unzip(const Value &zipfile, const Value &outfolder,
                         0, 0, "unzip", "", "nk:unzip:corruptEntry");
         }
         ensureParentDirs(*outBase.fs, destPath.as_ref());
-        const keel::StringRef payload(reinterpret_cast<const char *>(dataRes->data()), dataRes->size());
+        const keel::StringRef payload = keel::StringRef(reinterpret_cast<const char *>(dataRes->data()), dataRes->size());
         try {
             outBase.fs->writeFileBytes(destPath.as_ref(), payload);
         } catch (const keel::Exception &ex) {
@@ -388,7 +388,7 @@ void gzip(const Value &files, const Value &outfolder,
             destPath.append(".gz");
         }
         ensureParentDirs(*dstFs, destPath.as_ref());
-        const keel::StringRef payload(reinterpret_cast<const char *>(gz.data()), gz.size());
+        const keel::StringRef payload = keel::StringRef(reinterpret_cast<const char *>(gz.data()), gz.size());
         try {
             dstFs->writeFileBytes(destPath.as_ref(), payload);
         } catch (const keel::Exception &e) {
@@ -481,7 +481,7 @@ void gunzip(const Value &files, const Value &outfolder,
             destPath = dir.empty() ? outBaseName.clone() : keel::path_join(dir, outBaseName.as_ref());
         }
         ensureParentDirs(*dstFs, destPath.as_ref());
-        const keel::StringRef payload(reinterpret_cast<const char *>(decRes->data()), decRes->size());
+        const keel::StringRef payload = keel::StringRef(reinterpret_cast<const char *>(decRes->data()), decRes->size());
         try {
             dstFs->writeFileBytes(destPath.as_ref(), payload);
         } catch (const keel::Exception &e) {

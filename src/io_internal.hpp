@@ -31,7 +31,7 @@ inline const FsContext &effectiveFs(const FsContext *fs)
     return fs ? *fs : FsContext::defaultNative();
 }
 
-inline FsContext &requireMutFs(FsContext *fs, const char *fnName)
+inline FsContext &requireMutFs(FsContext *fs, keel::StringRef fnName)
 {
     if (!fs) {
         throw Error(keel::format("{}: filesystem context required", fnName),
@@ -45,7 +45,7 @@ inline FsContext *ctxFsMut(PluginContext *ctx) noexcept
     return ctx ? ctx->fsContextMutPtr() : nullptr;
 }
 
-inline keel::String requireTextArg(const Value &v, const char *msg, const char *fn, const char *id)
+inline keel::String requireTextArg(const Value &v, keel::StringRef msg, keel::StringRef fn, keel::StringRef id)
 {
     if (!v.isText())
         throw Error(msg, 0, 0, fn, "", id);
@@ -133,11 +133,11 @@ void io_fread(const Value &fid, keel::ArrayRef<Value> opts, PluginContext *ctx, 
 Value io_fwrite(const Value &fid, const Value &data, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);
 
 // ── CSV, Text, and Matrix File Shared Helpers ─────────────────────────────────
-keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, const char *fnName);
+keel::String slurpFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef fnName);
 void spitFileLocal(const FsContext &fs, keel::StringRef filename, keel::StringRef content,
-                   const char *fnName, bool appendMode = false);
+                   keel::StringRef fnName, bool appendMode = false);
 Value readMatrixCsvValue(keel::StringRef content, const keel::csv::MatrixReadOptions &opts,
-                         const char *fnName, keel::Allocator *mr);
+                         keel::StringRef fnName, keel::Allocator *mr);
 
 // ── CSV / Text adapters for sys::entry* ───────────────────────────────────────
 Value io_csvread(const Value &filename, keel::ArrayRef<Value> opts, PluginContext *ctx, keel::Allocator *mr);

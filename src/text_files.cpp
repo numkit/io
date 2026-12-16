@@ -61,7 +61,7 @@ keel::StringRef trimWs(keel::StringRef s) noexcept
     return s.substr(a, b - a);
 }
 
-keel::String parseDelimiterOpt(const Value &val, const char *fn, keel::Allocator *mr)
+keel::String parseDelimiterOpt(const Value &val, keel::StringRef fn, keel::Allocator *mr)
 {
     if (!val.isText())
         throw Error(keel::format("{}: 'Delimiter' must be text", fn));

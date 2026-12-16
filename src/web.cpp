@@ -324,7 +324,7 @@ Value websave(const Value &filename, const Value &url, keel::ArrayRef<Value> opt
     if (!resolved.fs)
         throw Error("websave: cannot resolve output path",
                     0, 0, "websave", "", "nk:websave:writeFailed");
-    const keel::StringRef payload(reinterpret_cast<const char *>(resp.body.data()), resp.body.size());
+    const keel::StringRef payload = keel::StringRef(reinterpret_cast<const char *>(resp.body.data()), resp.body.size());
     try {
         resolved.fs->writeFile(resolved.path, payload);
     } catch (const keel::Exception &e) {
