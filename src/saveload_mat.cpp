@@ -59,9 +59,9 @@ keel::matfile::MatClass valueTypeToMatClass(ValueType vt) noexcept
         MatClass::Double, MatClass::Int8,   MatClass::Int16,  MatClass::Int32,    // FUNC_HANDLE, INT8, INT16, INT32
         MatClass::Int64,  MatClass::Uint8,  MatClass::Uint16, MatClass::Uint32,   // INT64, UINT8, UINT16, UINT32
         MatClass::Uint64, MatClass::Single, MatClass::Double, MatClass::Object,   // UINT64, SINGLE, STRING, OBJECT
-        MatClass::Double,                                                         // CSL
+        MatClass::Double, MatClass::Double,                                       // CSL, NONE
     };
-    static_assert(sizeof(kMap) / sizeof(kMap[0]) == keel::as<keel::usize>(ValueType::CSL) + 1u);
+    static_assert(sizeof(kMap) / sizeof(kMap[0]) == keel::as<keel::usize>(ValueType::NONE) + 1u);
     const auto idx = keel::as<keel::usize>(vt);
     return (idx < sizeof(kMap) / sizeof(kMap[0])) ? kMap[idx] : MatClass::Double;
 }
