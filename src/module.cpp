@@ -128,13 +128,13 @@ void install(PluginContext &ctx)
     ctx.registerFunctions("io.text", keel::ArrayRef<BuiltinEntry>(kTextEntries));
     ctx.registerFunctions("io.paths", keel::ArrayRef<BuiltinEntry>(kPathEntries));
 
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kFileIoEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kTextEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kPathEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kFsGeneralEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kPrintScanEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kJsonWebArchiveEntries));
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kTableEntries));
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kFileIoEntries), ExportScope::CoreBuiltin);
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kTextEntries), ExportScope::CoreBuiltin);
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kPathEntries), ExportScope::CoreBuiltin);
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kFsGeneralEntries), ExportScope::CoreBuiltin);
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kPrintScanEntries), ExportScope::CoreBuiltin);
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kJsonWebArchiveEntries), ExportScope::CoreBuiltin);
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kTableEntries), ExportScope::CoreBuiltin);
 
     ctx.registerMatFileInspector(&detail::inspectMatFile);
     ctx.registerHelpTopic("iofun", "File input and output, workspace persistence.",

@@ -216,7 +216,7 @@ void registerRuntimeIo(PluginContext &ctx)
         {"save", &rt_save},
         {"load", &rt_load},
     };
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kSaveLoadEntries));
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kSaveLoadEntries), ExportScope::CoreBuiltin);
 }
 
 } // namespace numkit::io::detail

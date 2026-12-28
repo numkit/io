@@ -214,7 +214,7 @@ void registerFprintfBuiltin(PluginContext &ctx)
     static constexpr BuiltinEntry kEntry[] = {
         {"fprintf", &builtin_fprintf},
     };
-    ctx.registerFunctions("", keel::ArrayRef<BuiltinEntry>(kEntry));
+    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kEntry), ExportScope::CoreBuiltin);
 }
 
 } // namespace detail
