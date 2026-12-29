@@ -112,7 +112,7 @@ if(NOT TARGET keel::matfile)
     endif()
 endif()
 if(NOT TARGET keel::matfile)
-    FetchContent_Declare(keel_matfile GIT_REPOSITORY https://github.com/keelcpp/matfile.git GIT_TAG 0a119c7e00b03d82aa41e082a2c402e86098fc70)
+    FetchContent_Declare(keel_matfile GIT_REPOSITORY https://github.com/keelcpp/matfile.git GIT_TAG 785c2a90e49e862d38d165e777c489186ca4b581)
     FetchContent_MakeAvailable(keel_matfile)
 endif()
 

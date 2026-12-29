@@ -40,35 +40,6 @@ ValueType mapMatClass(keel::matfile::MatClass kind) noexcept
     }
 }
 
-keel::usize estimateMatArrayBytes(const keel::matfile::MatArray &arr) noexcept
-{
-    keel::usize total = arr.data.size() + arr.imag_data.size();
-    if (total == 0u) {
-        const keel::usize elemBytes = keel::matfile::class_element_bytes(arr.kind);
-        if (elemBytes > 0u) {
-            total = arr.numel() * elemBytes * (arr.is_complex ? 2u : 1u);
-        }
-    }
-    if (arr.kind == keel::matfile::MatClass::Cell) {
-        const keel::usize n = arr.numel();
-        for (keel::usize i = 0u; i < n; ++i) {
-            if (auto child = arr.cell(i))
-                total += estimateMatArrayBytes(*child);
-        }
-    } else if (arr.kind == keel::matfile::MatClass::Struct
-               || arr.kind == keel::matfile::MatClass::Object) {
-        const keel::usize nf = arr.field_names().size();
-        const keel::usize n = arr.numel();
-        for (keel::usize ei = 0u; ei < n; ++ei) {
-            for (keel::usize fi = 0u; fi < nf; ++fi) {
-                if (auto fv = arr.field(ei, fi))
-                    total += estimateMatArrayBytes(*fv);
-            }
-        }
-    }
-    return total;
-}
-
 } // namespace
 
 bool inspectMatFile(const FsContext::ResolvedPath &rp,
@@ -77,50 +48,48 @@ bool inspectMatFile(const FsContext::ResolvedPath &rp,
 {
     if (!rp.fs || !rp.fs->exists(rp.path.as_ref()))
         return false;
-    keel::String bytes;
+    keel::UniquePtr<keel::ByteReader> reader;
     try {
-        bytes = rp.fs->readFileBytes(rp.path.as_ref());
+        reader = rp.fs->openRead(rp.path.as_ref());
     } catch (...) {
         return false;
     }
-    if (bytes.size() < 8u)
+    if (!reader || reader->size() < 8u)
         return false;
 
     keel::Allocator *alloc = mr ? mr : keel::default_allocator();
     keel::ArenaTemp scratch = keel::get_scratch(alloc);
     keel::matfile::MatReadOptions opts;
     opts.max_rank = keel::as<keel::usize>(Dims::kMaxRank);
-    auto decoded = keel::matfile::decode(
-        keel::ByteRef(reinterpret_cast<const keel::u8 *>(bytes.data()), bytes.size()),
-        opts, scratch.allocator());
-    if (!decoded.is_ok())
+    auto toc = keel::matfile::read_toc(*reader, opts, scratch.allocator());
+    if (!toc.is_ok())
         return false;
 
     outVars.clear();
-    outVars.reserve(decoded->vars.size());
-    for (keel::usize i = 0u; i < decoded->vars.size(); ++i) {
-        const auto &v = decoded->vars[i];
+    outVars.reserve(toc->vars.size());
+    for (keel::usize i = 0u; i < toc->vars.size(); ++i) {
+        const auto &v = toc->vars[i];
         if (v.name.empty())
             continue;
         sys::MatVarInfo info;
         info.name = v.name.clone(alloc);
-        const keel::i32 nd = v.value.rank() < 2u
+        const keel::i32 nd = v.rank() < 2u
             ? 2
-            : keel::min(keel::as<keel::i32>(v.value.rank()), Dims::kMaxRank);
+            : keel::min(keel::as<keel::i32>(v.rank()), Dims::kMaxRank);
         keel::usize d[Dims::kMaxRank]{};
         for (keel::i32 k = 0; k < nd; ++k) {
-            d[k] = (keel::as<keel::usize>(k) < v.value.rank())
-                ? v.value.dims[keel::as<keel::usize>(k)]
+            d[k] = (keel::as<keel::usize>(k) < v.rank())
+                ? v.dims[keel::as<keel::usize>(k)]
                 : keel::usize{1u};
         }
         info.dims = Dims(d, nd);
-        info.type = mapMatClass(v.value.kind);
-        if (v.value.is_complex) {
+        info.type = mapMatClass(v.kind);
+        if (v.is_complex) {
             if (info.type == ValueType::DOUBLE) info.type = ValueType::COMPLEX;
             else if (info.type == ValueType::SINGLE) info.type = ValueType::COMPLEX_SINGLE;
         }
-        info.isComplex = v.value.is_complex;
-        info.bytes = estimateMatArrayBytes(v.value);
+        info.isComplex = v.is_complex;
+        info.bytes = v.approx_uncompressed_bytes;
         outVars.push_back(keel::move(info));
     }
     return true;

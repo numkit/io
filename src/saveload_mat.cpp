@@ -473,6 +473,62 @@ void upsertMatVar(keel::Array<keel::matfile::MatVar> &vars,
     vars.push_back(keel::matfile::MatVar(keel::String::from(nm, mr), keel::move(encodedVal)));
 }
 
+keel::UniquePtr<keel::ByteReader> openMatReaderResolved(const FsContext::ResolvedPath &resolved)
+{
+    keel::UniquePtr<keel::ByteReader> reader;
+    try {
+        reader = resolved.fs->openRead(resolved.path);
+    } catch (const keel::Exception &e) {
+        throw Error(keel::format("load: {}", e.what()));
+    }
+    if (!reader || reader->size() < 8u)
+        throw Error("load: file too short or empty");
+    return reader;
+}
+
+template <typename NameSliceT, typename EmitFn>
+void loadSelectiveMatResolved(const FsContext::ResolvedPath &resolved,
+                              NameSliceT varnames,
+                              keel::Allocator *mr,
+                              EmitFn &&emitVar)
+{
+    auto reader = openMatReaderResolved(resolved);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::matfile::MatReadOptions opts;
+    opts.max_rank = keel::as<keel::usize>(Dims::kMaxRank);
+
+    auto toc = keel::matfile::read_toc(*reader, opts, scratch.allocator());
+    if (!toc.is_ok())
+        throw Error("load: invalid or corrupted .mat file");
+
+    for (keel::usize i = 0u; i < toc->vars.size(); ++i) {
+        const auto &entry = toc->vars[i];
+        if (entry.name.empty()) continue;
+        bool requested = false;
+        for (const auto &req : varnames) {
+            if (keel::StringRef(req) == entry.name.as_ref()) {
+                requested = true;
+                break;
+            }
+        }
+        if (!requested) continue;
+        bool shadowedLater = false;
+        for (keel::usize j = i + 1u; j < toc->vars.size(); ++j) {
+            if (toc->vars[j].name.as_ref() == entry.name.as_ref()) {
+                shadowedLater = true;
+                break;
+            }
+        }
+        if (shadowedLater) continue;
+
+        keel::ArenaTemp varScratch = keel::get_scratch(mr);
+        auto decodedVar = keel::matfile::read_variable(*reader, *toc, entry, opts, varScratch.allocator());
+        if (!decodedVar.is_ok())
+            throw Error("load: invalid or corrupted .mat variable");
+        emitVar(decodedVar->name.as_ref(), matArrayToValue(decodedVar->value, mr));
+    }
+}
+
 keel::matfile::MatFile decodeMatResolved(const FsContext::ResolvedPath &resolved,
                                          keel::Allocator *mr)
 {
@@ -527,27 +583,19 @@ void saveMat(const Value &varsStruct, keel::StringRef filename, keel::i32 matVer
 Value loadMat(keel::StringRef filename, keel::ArrayRef<keel::StringRef> varnames,
               FsContext *fs, keel::Allocator *mr)
 {
-    const FsContext &fsc = detail::effectiveFs(fs);
-    const auto resolved = fsc.resolvePath(filename);
-    if (!resolved.fs)
-        throw Error(keel::format("load: cannot resolve '{}'", filename));
-
-    const auto file = decodeMatResolved(resolved, mr);
     Value asStruct = structs::create(mr);
+    const auto resolved = detail::effectiveFs(fs).resolvePath(filename);
+    if (!resolved.fs) throw Error(keel::format("load: cannot resolve '{}'", filename));
+    if (!varnames.empty()) {
+        loadSelectiveMatResolved(resolved, varnames, mr, [&](keel::StringRef name, Value val) {
+            structs::setField(asStruct, 0u, name, keel::move(val));
+        });
+        return asStruct;
+    }
+    const auto file = decodeMatResolved(resolved, mr);
     for (keel::usize i = 0u; i < file.vars.size(); ++i) {
-        const auto &var = file.vars[i];
-        if (var.name.empty()) continue;
-        if (!varnames.empty()) {
-            bool requested = false;
-            for (const auto &req : varnames) {
-                if (req == var.name.as_ref()) {
-                    requested = true;
-                    break;
-                }
-            }
-            if (!requested) continue;
-        }
-        structs::setField(asStruct, 0u, var.name, matArrayToValue(var.value, mr));
+        if (!file.vars[i].name.empty())
+            structs::setField(asStruct, 0u, file.vars[i].name, matArrayToValue(file.vars[i].value, mr));
     }
     return asStruct;
 }
@@ -568,23 +616,19 @@ void saveMatCtx(PluginContext *ctx, Environment *env,
                 const SaveMatFlags &flags)
 {
     auto resolved = resolveWithCtx(ctx, filename);
-    if (!resolved.fs)
-        throw Error(keel::format("save: cannot resolve '{}'", filename));
-
+    if (!resolved.fs) throw Error(keel::format("save: cannot resolve '{}'", filename));
     keel::Allocator *mr = ctx ? ctx->allocator() : nullptr;
     keel::Array<keel::matfile::MatVar> vars(mr);
-
     keel::matfile::MatVersion targetVer = toMatVersion(flags.matVersion);
     mergeExistingMatIfAppend(resolved, flags.appendMode, flags.explicitVersion, targetVer, vars, mr);
 
     if (!flags.structVarName.empty()) {
         const Value *sv = ctx ? ctx->getEnvVar(env, flags.structVarName.as_ref()) : nullptr;
-        if (!sv || !sv->isStruct() || sv->numel() != 1u) {
+        if (!sv || !sv->isStruct() || sv->numel() != 1u)
             throw Error(keel::format("save: '{}' is not a scalar struct", flags.structVarName));
-        }
         if (varnames.empty()) {
-            const auto &fnames = structs::fieldNamesInOrder(*sv);
-            for (const auto &fn : fnames) upsertMatVar(vars, fn.as_ref(), structs::field(*sv, fn), mr);
+            for (const auto &fn : structs::fieldNamesInOrder(*sv))
+                upsertMatVar(vars, fn.as_ref(), structs::field(*sv, fn), mr);
         } else {
             for (const auto &fn : varnames) {
                 if (!structs::hasField(*sv, fn)) throw Error(keel::format("save: field '{}' not found", fn));
@@ -592,11 +636,7 @@ void saveMatCtx(PluginContext *ctx, Environment *env,
             }
         }
     } else if (varnames.empty()) {
-        if (ctx) {
-            ctx->forEachEnvVar(env, [&](keel::StringRef nm, const Value &val) {
-                upsertMatVar(vars, nm, val, mr);
-            });
-        }
+        if (ctx) ctx->forEachEnvVar(env, [&](keel::StringRef nm, const Value &val) { upsertMatVar(vars, nm, val, mr); });
     } else {
         for (const auto &nm : varnames) {
             const Value *v = ctx ? ctx->getEnvVar(env, nm.as_ref()) : nullptr;
@@ -604,7 +644,6 @@ void saveMatCtx(PluginContext *ctx, Environment *env,
             upsertMatVar(vars, nm.as_ref(), *v, mr);
         }
     }
-
     writeMatResolved(resolved, vars, targetVer, flags.noCompression, mr);
 }
 
@@ -615,36 +654,27 @@ void loadMatCtx(PluginContext *ctx, Environment *env,
 {
     keel::Allocator *mr = ctx ? ctx->allocator() : nullptr;
     auto resolved = resolveWithCtx(ctx, filename);
-    if (!resolved.fs)
-        throw Error(keel::format("load: cannot resolve '{}'", filename));
-
-    const auto file = decodeMatResolved(resolved, mr);
+    if (!resolved.fs) throw Error(keel::format("load: cannot resolve '{}'", filename));
 
     Value asStruct;
     if (!outs.empty()) asStruct = structs::create(mr);
-
-    for (keel::usize i = 0u; i < file.vars.size(); ++i) {
-        const auto &var = file.vars[i];
-        if (var.name.empty()) continue;
-        if (!varnames.empty()) {
-            bool requested = false;
-            for (const auto &req : varnames) {
-                if (req.as_ref() == var.name.as_ref()) {
-                    requested = true;
-                    break;
-                }
-            }
-            if (!requested) continue;
-        }
-        Value val = matArrayToValue(var.value, mr);
+    auto emitVar = [&](keel::StringRef name, Value val) {
         if (!outs.empty()) {
-            structs::setField(asStruct, 0u, var.name, keel::move(val));
+            structs::setField(asStruct, 0u, name, keel::move(val));
         } else if (ctx) {
-            ctx->setEnvVar(env, var.name, val);
-            ctx->assignToCaller(0, var.name, keel::move(val));
+            ctx->setEnvVar(env, name, val);
+            ctx->assignToCaller(0, name, keel::move(val));
+        }
+    };
+    if (!varnames.empty()) {
+        loadSelectiveMatResolved(resolved, varnames, mr, emitVar);
+    } else {
+        const auto file = decodeMatResolved(resolved, mr);
+        for (keel::usize i = 0u; i < file.vars.size(); ++i) {
+            if (!file.vars[i].name.empty())
+                emitVar(file.vars[i].name, matArrayToValue(file.vars[i].value, mr));
         }
     }
-
     if (!outs.empty()) outs[0] = keel::move(asStruct);
 }
 
