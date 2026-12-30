@@ -66,6 +66,19 @@ if(NOT TARGET numkit_sys)
     endif()
 endif()
 
+if(NOT TARGET numkit_os)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../os/CMakeLists.txt")
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../os" _deps/numkit_os)
+    else()
+        FetchContent_Declare(
+            numkit_os
+            GIT_REPOSITORY https://github.com/numkit/os.git
+            GIT_TAG main
+        )
+        FetchContent_MakeAvailable(numkit_os)
+    endif()
+endif()
+
 set(KEEL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_COMPRESS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_COMPRESS_WITH_HIGHWAY ${NUMKIT_WITH_SIMD} CACHE BOOL "" FORCE)
@@ -183,6 +196,7 @@ target_link_libraries(numkit_io
     PUBLIC
         numkit_value
         numkit_sys
+        numkit_os
     PRIVATE
         keel::keel
         keel::csv

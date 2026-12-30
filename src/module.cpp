@@ -1,5 +1,6 @@
 // src/module.cpp
 #include <numkit/io.hpp>
+#include <numkit/os.hpp>
 
 #include "io_internal.hpp"
 
@@ -38,7 +39,6 @@ constexpr BuiltinEntry kTextEntries[] = {
     sys::entry<"writelines", &detail::io_writelines, 2u>(),
     sys::entry<"readmatrix", &detail::io_readmatrix, 1u>(),
     sys::entry<"writematrix", &detail::io_writematrix, 2u>(),
-    sys::entry<"type", &detail::io_type>(),
 };
 
 constexpr BuiltinEntry kPathEntries[] = {
@@ -49,17 +49,6 @@ constexpr BuiltinEntry kPathEntries[] = {
     sys::entry<"tempname", &detail::io_tempname, 0u>(),
     sys::entry<"genpath", &detail::io_genpath, 0u>(),
     sys::entry<"pathsep", &detail::io_pathsep>(),
-};
-
-constexpr BuiltinEntry kFsGeneralEntries[] = {
-    sys::entry<"pwd", &detail::io_pwd>(),
-    sys::entryMultiCtx<"cd", 0u, 1u, 1u, &detail::io_cd, true>(),
-    sys::entryMultiCtx<"mkdir", 1u, 2u, 3u, &detail::io_mkdir, true>(),
-    sys::entryMultiOptsCtx<"rmdir", 1u, 1u, 3u, &detail::io_rmdir, true>(),
-    sys::entryMultiCtx<"dir", 0u, 1u, 1u, &detail::io_dir, true>(),
-    sys::entryMultiCtx<"ls", 0u, 1u, 1u, &detail::io_ls, true>(),
-    sys::entry<"isfile", &detail::io_isfile>(),
-    sys::entry<"isfolder", &detail::io_isfolder>(),
 };
 
 constexpr BuiltinEntry kPrintScanEntries[] = {
@@ -124,14 +113,14 @@ constexpr HelpItem kIoHelp[] = {
 
 void install(PluginContext &ctx)
 {
+    os::install(ctx);
+
     ctx.registerFunctions("io.file_io", keel::ArrayRef<BuiltinEntry>(kFileIoEntries));
     ctx.registerFunctions("io.text", keel::ArrayRef<BuiltinEntry>(kTextEntries));
     ctx.registerFunctions("io.paths", keel::ArrayRef<BuiltinEntry>(kPathEntries));
 
     ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kFileIoEntries), ExportScope::CoreBuiltin);
     ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kTextEntries), ExportScope::CoreBuiltin);
-    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kPathEntries), ExportScope::CoreBuiltin);
-    ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kFsGeneralEntries), ExportScope::CoreBuiltin);
     ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kPrintScanEntries), ExportScope::CoreBuiltin);
     ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kJsonWebArchiveEntries), ExportScope::CoreBuiltin);
     ctx.registerFunctions("io", keel::ArrayRef<BuiltinEntry>(kTableEntries), ExportScope::CoreBuiltin);
