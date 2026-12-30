@@ -20,6 +20,7 @@
 
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/string_ops.hpp>
 #include <numkit/value/text_format.hpp>
 #include <numkit/value/transform.hpp>
 #include <numkit/value/coercions.hpp>
@@ -162,7 +163,7 @@ void fopen(const Value &filename, keel::ArrayRef<Value> opts, FsContext *fs,
     auto emptyCharOrStr = [mr](keel::StringRef s) {
         return s.empty() ? Value::matrix(0u, 0u, ValueType::CHAR, mr) : Value::fromString(s, mr);
     };
-    if (filename.isScalar()) {
+    if (filename.isNumeric() && filename.isScalar()) {
         const keel::i32 fid = keel::as<keel::i32>(filename.toScalar());
         auto *f = fsc.findFile(fid);
         if (!f) {
@@ -584,10 +585,21 @@ Value fwrite(const Value &fid, const Value &data, keel::ArrayRef<Value> opts,
     if (data.isObject() || data.isStruct() || data.isCell() || data.isFuncHandle())
         throw Error("fwrite: cannot write value of unsupported class",
                     0, 0, "fwrite", "", "nk:fwrite:unsupportedClass");
-    const keel::usize numel = data.numel();
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> vals = coerce::viewDouble(data, scratch);
+    Value charExpanded;
+    const Value *srcData = &data;
+    if (data.type() == ValueType::STRING) {
+        keel::String joined(scratch.allocator());
+        for (keel::usize i = 0u; i < data.numel(); ++i) {
+            if (!strings::isMissing(data, i))
+                joined.append(strings::elemRef(data, i));
+        }
+        charExpanded = Value::fromString(joined.as_ref(), mr);
+        srcData = &charExpanded;
+    }
+    const keel::usize numel = srcData->numel();
+    const keel::ArrayRef<keel::f64> vals = coerce::viewDouble(*srcData, scratch);
     keel::Array<char> bytes(numel * bsize, '\0', scratch.allocator());
     char *dst = bytes.data();
     for (keel::usize i = 0u; i < numel; ++i) {
