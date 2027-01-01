@@ -4,6 +4,7 @@
 
 #include "io_internal.hpp"
 
+#include <keel/archive/zip.h>
 #include <keel/array.h>
 #include <keel/compress.h>
 #include <keel/core.h>
@@ -149,7 +150,7 @@ void ensureParentDirs(VirtualFS &fs, keel::StringRef filePath)
 void addPathToZip(VirtualFS &fs,
                   keel::StringRef fsPath,
                   keel::StringRef archiveRelPath,
-                  keel::compress::ZipWriter &zw,
+                  keel::archive::ZipWriter &zw,
                   keel::Array<keel::String> &addedEntries)
 {
     const auto st = fs.stat(fsPath);
@@ -215,7 +216,7 @@ void zip(const Value &zipfile, const Value &files, const Value &rootfolder,
         rootFolder = rootfolder.toString();
     }
 
-    keel::compress::ZipWriter zw;
+    keel::archive::ZipWriter zw;
     keel::Array<keel::String> addedEntries;
 
     for (const auto &rawItem : fileList) {
@@ -235,7 +236,7 @@ void zip(const Value &zipfile, const Value &files, const Value &rootfolder,
             }
 
             keel::String relPath = keel::path_normalize(item.as_ref());
-            if (keel::path_is_absolute(relPath.as_ref()) || !keel::compress::is_safe_zip_path(relPath.as_ref())) {
+            if (keel::path_is_absolute(relPath.as_ref()) || !keel::archive::is_safe_zip_path(relPath.as_ref())) {
                 relPath = keel::String::from(keel::path_basename(relPath.as_ref()));
             }
             addPathToZip(*resolved.fs, resolved.path.as_ref(), relPath.as_ref(), zw, addedEntries);
@@ -305,7 +306,7 @@ void unzip(const Value &zipfile, const Value &outfolder,
 
     const keel::String archiveBytes = inRes.fs->readFileBytes(inRes.path.as_ref());
     const keel::ArrayRef<keel::u8> raw(reinterpret_cast<const keel::u8 *>(archiveBytes.data()), archiveBytes.size());
-    auto zrRes = keel::compress::ZipReader::open(raw);
+    auto zrRes = keel::archive::ZipReader::open(raw);
     if (zrRes.is_err()) {
         throw Error(keel::format("unzip: invalid or corrupted ZIP archive '{}'", zipName),
                     0, 0, "unzip", "", "nk:unzip:invalidArchive");
@@ -315,7 +316,7 @@ void unzip(const Value &zipfile, const Value &outfolder,
     keel::Array<keel::String> extractedFiles;
     for (keel::usize i = 0u; i < zr.entry_count(); ++i) {
         const auto &e = zr.entry(i);
-        if (!keel::compress::is_safe_zip_path(e.name.as_ref())) {
+        if (!keel::archive::is_safe_zip_path(e.name.as_ref())) {
             throw Error(keel::format("unzip: unsafe archive entry path '{}'", e.name),
                         0, 0, "unzip", "", "nk:unzip:unsafePath");
         }

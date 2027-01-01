@@ -15,6 +15,7 @@ include(FetchContent)
 foreach(_keel_pair
     "KEEL:keel"
     "KEEL_COMPRESS:compress"
+    "KEEL_ARCHIVE:archive"
     "KEEL_CSV:csv"
     "KEEL_XLS:xls"
     "KEEL_MATFILE:matfile"
@@ -81,6 +82,7 @@ endif()
 
 set(KEEL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_COMPRESS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(KEEL_ARCHIVE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_COMPRESS_WITH_HIGHWAY ${NUMKIT_WITH_SIMD} CACHE BOOL "" FORCE)
 set(KEEL_CSV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(KEEL_XLS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -103,8 +105,19 @@ if(NOT TARGET keel::compress)
     endif()
 endif()
 if(NOT TARGET keel::compress)
-    FetchContent_Declare(keel_compress GIT_REPOSITORY https://github.com/keelcpp/compress.git GIT_TAG 619ccd21306d6fb985cdc589a97aceb82b5df918)
+    FetchContent_Declare(keel_compress GIT_REPOSITORY https://github.com/keelcpp/compress.git GIT_TAG main)
     FetchContent_MakeAvailable(keel_compress)
+endif()
+
+if(NOT TARGET keel::archive)
+    find_package(keel_archive QUIET CONFIG)
+    if(TARGET keel::keel_archive AND NOT TARGET keel::archive)
+        add_library(keel::archive ALIAS keel::keel_archive)
+    endif()
+endif()
+if(NOT TARGET keel::archive)
+    FetchContent_Declare(keel_archive GIT_REPOSITORY https://github.com/keelcpp/archive.git GIT_TAG main)
+    FetchContent_MakeAvailable(keel_archive)
 endif()
 
 if(NOT TARGET keel::csv)
@@ -203,6 +216,7 @@ target_link_libraries(numkit_io
         keel::xls
         keel::matfile
         keel::compress
+        keel::archive
         keel::http
         keel::json
 )
